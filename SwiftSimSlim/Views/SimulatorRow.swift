@@ -105,20 +105,16 @@ struct SimulatorRow: View {
           .help("Current allocated size of this simulator on disk")
 
         Group {
-          if let measurement = model.measurements[device.udid] {
-            HStack(spacing: 3) {
+          if device.isBooted, let measurement = model.measurements[device.udid] {
+            if measurement.sharedCacheUnshared == true {
+              MemoryWarningButton(measurement: measurement, device: device) {
+                managementSheet = .servicePreview([device], unslim: false)
+              }
+            } else {
               Text(measurement.memoryText)
                 .font(.subheadline.monospacedDigit())
-              if measurement.sharedCacheUnshared == true {
-                Image(systemName: "exclamationmark.triangle.fill")
-                  .foregroundStyle(.orange)
-                  .accessibilityLabel("Possible unshared system library cache")
-              }
+                .help("Memory footprint of the simulator’s processes")
             }
-            .help(
-              measurement.sharedCacheUnshared == true
-                ? "Processes appear to keep separate copies of system libraries. This can increase RAM usage even after slimming."
-                : "Memory footprint of the simulator’s processes")
           } else {
             Text("—")
               .foregroundStyle(.tertiary)
@@ -162,6 +158,62 @@ struct SimulatorRow: View {
   }
 
 }
+
+private struct MemoryWarningButton: View {
+  @Environment(AppModel.self) private var model
+  let measurement: SimulatorMeasurement
+  let device: SimulatorDevice
+  let reviewServices: () -> Void
+  @State private var showsDetails = false
+
+  var body: some View {
+    Button {
+      showsDetails = true
+    } label: {
+      HStack(spacing: 3) {
+        Text(measurement.memoryText)
+          .font(.subheadline.monospacedDigit())
+        Image(systemName: "exclamationmark.triangle.fill")
+          .foregroundStyle(.orange)
+      }
+      .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("RAM warning, \(measurement.memoryText)")
+    .help("System libraries may be using extra RAM. Click for details.")
+    .popover(isPresented: $showsDetails) {
+      VStack(alignment: .leading, spacing: 8) {
+        Text("System libraries may be using extra RAM").font(.headline)
+        Text(
+          "macOS may keep private copies of some library pages for each process. The footprint includes compressed pages. There is no known simulator setting to force sharing."
+        )
+        Text("\(measurement.memoryText) across \(measurement.processes) processes")
+          .font(.caption).foregroundStyle(.secondary)
+        if let disabled = device.managedDisabled {
+          Divider()
+          if disabled < device.managedTotal {
+            Text("Disabling optional services can reduce the number of processes using RAM.")
+            Button("Review Optional Services…") {
+              showsDetails = false
+              reviewServices()
+            }
+            .disabled(model.isOperating(device))
+          } else {
+            Text("All optional services managed by SwiftSimSlim are already disabled.")
+          }
+        }
+        Link(
+          "Shared cache investigation",
+          destination: URL(string: "https://github.com/MobAI-App/simslim/issues/73")!)
+      }
+      .padding()
+      .frame(width: 320, alignment: .leading)
+      .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+}
+
 struct SimulatorActions: View {
   @Environment(AppModel.self) private var model
   let device: SimulatorDevice

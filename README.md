@@ -30,12 +30,12 @@ For a sense of scale, the original **simslim** project measured one simulator at
 
 To measure your own setup, boot a simulator and note its **RAM Usage**. Apply a profile in **Memory Use**, reopen the same app, allow the same settling time, then choose **Refresh RAM** from the simulator’s row menu. The column shows the footprint of that simulator’s process tree. **Disk Size** measures storage separately.
 
-## New in 26.2
+## New in 26.2 and 26.2.1
 
 - **Grid** shows the screens of several running simulators side by side. Visible screens refresh every four seconds, with up to four captures at once. Shutdown devices have a placeholder.
 - **Table** keeps the service state, disk size, and RAM columns in view. Turn on **Show Previews** for a miniature screen in each row. Turn it off to stop screen capture in the table.
 - **Services to keep → Profile Files** imports and exports service selections as JSON compatible with the upstream CLI. Import a profile, review the selected services, then apply it with **Slim**.
-- An orange warning beside **RAM Usage** flags signs that simulator processes are holding separate copies of system libraries. Hover over it for an explanation.
+- Click the orange warning or the number under **RAM Usage** to see why macOS may keep private copies of library pages. If optional services are still enabled, **Review Optional Services…** previews changes for that simulator. A fully slim device shows that all managed optional services are already disabled. [RAM warning release notes](docs/releases/26.2.1.md)
 
 <p align="center">
   <a href="docs/images/swiftsimslim-table-previews.png"><img src="docs/images/swiftsimslim-table-previews.png" alt="Table with Show Previews enabled, screen thumbnails beside device names, and per-device actions" width="1000"></a>
@@ -87,10 +87,10 @@ Earlier release notes cover [wallpaper controls](docs/releases/26.1.2.md), [devi
 
 You need a Mac with Xcode and its simulator tools, plus an installed iOS Simulator runtime. **Persistent slimming requires iOS 18.5 or later.** The release was built with Xcode 27.2 and uses its JSON project format. See the [verification matrix](#safety-and-test-matrix) for the recorded environment and its limits.
 
-Download the [26.2 source archive](https://github.com/Anywhere-Music-Player/SwiftSimSlim/archive/refs/tags/26.2.zip) or check out the release with Git.
+Download the [26.2.1 source archive](https://github.com/Anywhere-Music-Player/SwiftSimSlim/archive/refs/tags/26.2.1.zip) or check out the release with Git.
 
 ```sh
-git clone --branch 26.2 https://github.com/Anywhere-Music-Player/SwiftSimSlim.git
+git clone --branch 26.2.1 https://github.com/Anywhere-Music-Player/SwiftSimSlim.git
 cd SwiftSimSlim
 open SwiftSimSlim.xcodeproj
 ```
