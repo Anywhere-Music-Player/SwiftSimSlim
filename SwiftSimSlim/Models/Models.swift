@@ -56,10 +56,22 @@ struct AlwaysEnabledService: Sendable, Decodable, Identifiable, Equatable {
 struct SimulatorMeasurement: Sendable, Decodable, Equatable {
   let processes: Int
   let bytes: Int64
-
+  var residentBytes: Int64? = nil
+  var compressedOrSwappedBytes: Int64? = nil
   var sharedCacheUnshared: Bool? = nil
 
-  var memoryText: String {
+  var residentText: String {
+    residentBytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .memory) } ?? "N/A"
+  }
+
+  var compressedOrSwappedText: String {
+    compressedOrSwappedBytes.map {
+      ByteCountFormatter.string(fromByteCount: $0, countStyle: .memory)
+    }
+      ?? "N/A"
+  }
+
+  var footprintText: String {
     ByteCountFormatter.string(fromByteCount: bytes, countStyle: .memory)
   }
 }

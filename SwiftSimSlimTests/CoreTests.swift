@@ -83,16 +83,10 @@ func persistenceVersions(_ version: String, _ supported: Bool) {
   #expect(ServiceCatalog.supportsPersistence(version) == supported)
 }
 
-@Test func disabledOutputAndMemoryParsing() {
+@Test func disabledOutputParsing() {
   #expect(
     ServiceCatalog.parseDisabled(
       "\"a\" => disabled\n\"b\" => true\n\"c\" => false\n\"d\" => enabled") == ["a", "b"])
-  #expect(MemoryParser.bytes("1.5G+") == 1_610_612_736)
-  #expect(MemoryParser.bytes("42M") == 44_040_192)
-  #expect(MemoryParser.bytes("nan") == 0)
-  let children = MemoryParser.children(
-    "PID PPID CPU COMM\n1 3 0 root\n2 1 0 child\n3 2 0 cycle\n9 0 0 unrelated")
-  #expect(MemoryParser.tree(root: 1, children: children) == [1, 2, 3])
 }
 
 struct Fixture {

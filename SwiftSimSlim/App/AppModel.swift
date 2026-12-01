@@ -115,7 +115,10 @@ final class AppModel {
           udid: "00000000-0000-0000-0000-000000000001", name: "iPhone 17 Pro", state: "Booted",
           osVersion: "26.5", managedDisabled: ServiceCatalog.slimmable.count,
           managedTotal: ServiceCatalog.slimmable.count,
-          statusError: nil, memory: .init(processes: 82, bytes: 900_000_000), memoryError: nil),
+          statusError: nil,
+          memory: .init(
+            processes: 82, bytes: 900_000_000, residentBytes: 650_000_000,
+            compressedOrSwappedBytes: 300_000_000), memoryError: nil),
         .init(
           udid: "00000000-0000-0000-0000-000000000002", name: "iPhone 17 Pro QA", state: "Shutdown",
           osVersion: "27.0", managedDisabled: nil, managedTotal: ServiceCatalog.slimmable.count,
@@ -811,7 +814,9 @@ final class AppModel {
       case .measure:
         let result = try await backend.measure(udid: device.udid)
         measurements[device.udid] = result
-        record(.success, "\(device.name): \(result.memoryText), \(result.processes) processes")
+        record(
+          .success, "\(device.name): \(result.residentText) resident, \(result.processes) processes"
+        )
       case .analyze:
         let plan = try await backend.diskCleanupPlan(udid: device.udid)
         diskCleanupPlans[device.udid] = plan

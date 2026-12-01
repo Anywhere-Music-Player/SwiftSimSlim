@@ -4,9 +4,6 @@ import Testing
 @testable import SwiftSimSlim
 
 @Test func sharedCacheProbeReadsOnlyDirtyDataConstAndCachesByProcessLifetime() async throws {
-  #expect(
-    MemoryParser.sharingProcesses(
-      "11 10 0 /some path/sharingd\n12 10 0 sharingd-helper\n22 20 0 sharingd") == [11, 22])
   #expect(MemoryParser.cacheUnshared("848 KB 0 B 0 B 120 __DATA_CONST") == false)
   #expect(MemoryParser.cacheUnshared("16MB 0B 0B 120 __DATA_CONST") == false)
   #expect(MemoryParser.cacheUnshared("89 MB 0 B 0 B 1184 __DATA_CONST") == true)
@@ -32,4 +29,46 @@ import Testing
     #expect(result == true)
   }
   #expect(await calls.args == [["-p", "11"], ["-p", "21"]])
+}
+
+@Test func residentMemoryUsesDeduplicatedSummaryAndKeepsOriginalFootprint() async throws {
+  let first = RawDevice(
+    udid: UUID().uuidString, name: "First", state: "Booted", isAvailable: true, dataPath: nil)
+  let second = RawDevice(
+    udid: UUID().uuidString, name: "Second", state: "Booted", isAvailable: true, dataPath: nil)
+  let third = RawDevice(
+    udid: UUID().uuidString, name: "Third", state: "Booted", isAvailable: true, dataPath: nil)
+  let backend = SwiftSimSlimBackend(
+    runner: CommandRunner(executor: { path, args in
+      if path == "/usr/bin/pgrep" {
+        let roots = [first.udid: 101, second.udid: 201, third.udid: 301]
+        let id = try #require(args.last?.split(separator: "/").first)
+        let root = try #require(roots[String(id)])
+        return .init(data: Data("\(root)\n".utf8), errorData: Data(), status: 0)
+      }
+      #expect(path == "/usr/bin/footprint")
+      let root = try #require(Int(args[2]))
+      let file = try #require(args.last)
+      #expect(
+        args == ["-t", "-p", "\(root)", "--noCategories", "--swapped", "-f", "bytes", "-j", file])
+      let report = """
+        {"unit":"byte","errors":[],
+         "summary":{"total":{"dirty":120,"swapped":\(root == 201 ? 121 : 80),"clean":32,"reclaimable":8}},
+         "processes":[{"pid":\(root),"name":"\(root == 301 ? "another" : "launchd_sim")","auxiliary":{"phys_footprint":100}},
+                      {"pid":\(root + 1),"name":"example","auxiliary":{"phys_footprint":35}}]}
+        """
+      try Data(report.utf8).write(to: URL(fileURLWithPath: file))
+      return .init(data: Data(), errorData: Data(), status: 0)
+    }), deviceSets: [""])
+  let result = await backend.measurements([first, second, third])
+  #expect(
+    result.values[first.udid]
+      == .init(
+        processes: 2, bytes: 135, residentBytes: 80, compressedOrSwappedBytes: 80))
+  #expect(result.values.count == 1)
+  #expect(Set(result.errors.keys) == [second.udid, third.udid])
+
+  let legacy = try JSONDecoder().decode(
+    SimulatorMeasurement.self, from: Data(#"{"processes":2,"bytes":135}"#.utf8))
+  #expect(legacy.residentText == "N/A" && legacy.compressedOrSwappedText == "N/A")
 }

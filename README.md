@@ -28,14 +28,26 @@ A booted iOS simulator runs background services for features such as Siri, Spotl
 
 For a sense of scale, the original **simslim** project measured one simulator at **4.0 GB stock and 0.9 GB slimmed** on a 16 GB M1 Pro, with the same settling time. That 3.1 GB difference is an upstream measurement. Your result in SwiftSimSlim depends on the runtime, the services already running, the profile, and the app under test. [Upstream benchmark](https://github.com/MobAI-App/simslim/blob/7c52e891021e0bef13401f8c8ef0a10ced6e7eec/README.md#numbers)
 
-To measure your own setup, boot a simulator and note its **RAM Usage**. Apply a profile in **Memory Use**, reopen the same app, allow the same settling time, then choose **Refresh RAM** from the simulator’s row menu. The column shows the footprint of that simulator’s process tree. **Disk Size** measures storage separately.
+To measure savings on your Mac, run your app in a booted simulator and note **Resident RAM**. Apply a profile in **Memory Use**, reopen the same app, allow the same settling time, then choose **Refresh RAM** from the row menu. Compare the two **Resident RAM** readings.
 
-## New in 26.2 and 26.2.1
+### Reading the RAM column
+
+Click **Resident RAM** to open the breakdown for a running simulator. These three readings came from the same iPhone Duo sample on iOS 27.3 with 51 processes.
+
+| Reading | Example | What it measures |
+| --- | ---: | --- |
+| **Resident RAM** | 174.7 MB | Estimated memory currently resident for the simulator’s process tree. Pages shared within that tree count once. Other simulators can share some of the same pages. |
+| **Compressed or swapped** | 1.76 GB | Original size of pages that macOS compressed or moved to swap. macOS reports them together. The physical space occupied by this simulator’s compressed pages is unknown. |
+| **Process footprint** | 1.94 GB | Sum of the memory that macOS charges to the individual processes, including compressed pages. This was the main RAM reading in earlier releases. |
+
+The readings overlap. Use **Resident RAM** for a before-and-after comparison, or **Process footprint** when comparing with earlier releases. [Resident RAM release notes](docs/releases/26.2.2.md)
+
+## Highlights from the 26.2 series
 
 - **Grid** shows the screens of several running simulators side by side. Visible screens refresh every four seconds, with up to four captures at once. Shutdown devices have a placeholder.
 - **Table** keeps the service state, disk size, and RAM columns in view. Turn on **Show Previews** for a miniature screen in each row. Turn it off to stop screen capture in the table.
 - **Services to keep → Profile Files** imports and exports service selections as JSON compatible with the upstream CLI. Import a profile, review the selected services, then apply it with **Slim**.
-- Click the orange warning or the number under **RAM Usage** to see why macOS may keep private copies of library pages. If optional services are still enabled, **Review Optional Services…** previews changes for that simulator. A fully slim device shows that all managed optional services are already disabled. [RAM warning release notes](docs/releases/26.2.1.md)
+- When an orange triangle appears next to **Resident RAM**, click it to see why macOS may keep private copies of library pages. If optional services are still enabled, **Review Optional Services…** previews changes for that simulator. A fully slim device shows that all managed optional services are already disabled. [RAM warning release notes](docs/releases/26.2.1.md)
 
 <p align="center">
   <a href="docs/images/swiftsimslim-table-previews.png"><img src="docs/images/swiftsimslim-table-previews.png" alt="Table with Show Previews enabled, screen thumbnails beside device names, and per-device actions" width="1000"></a>
@@ -87,10 +99,10 @@ Earlier release notes cover [wallpaper controls](docs/releases/26.1.2.md), [devi
 
 You need a Mac with Xcode and its simulator tools, plus an installed iOS Simulator runtime. **Persistent slimming requires iOS 18.5 or later.** The release was built with Xcode 27.2 and uses its JSON project format. See the [verification matrix](#safety-and-test-matrix) for the recorded environment and its limits.
 
-Download the [26.2.1 source archive](https://github.com/Anywhere-Music-Player/SwiftSimSlim/archive/refs/tags/26.2.1.zip) or check out the release with Git.
+Download the [26.2.2 source archive](https://github.com/Anywhere-Music-Player/SwiftSimSlim/archive/refs/tags/26.2.2.zip) or check out the release with Git.
 
 ```sh
-git clone --branch 26.2.1 https://github.com/Anywhere-Music-Player/SwiftSimSlim.git
+git clone --branch 26.2.2 https://github.com/Anywhere-Music-Player/SwiftSimSlim.git
 cd SwiftSimSlim
 open SwiftSimSlim.xcodeproj
 ```
@@ -279,7 +291,7 @@ Use disposable test simulators only. The opt-in test creates its own new device 
 4. Read `safety-matrix.json`, `original-state.json`, and `operations.log` in the supplied root. The operation log is written while the test runs, so it also survives an interrupted runner. Keep the `.xcresult` alongside the reports; test assertions determine pass/fail. The report includes Xcode/macOS/chip/RAM, labels, process counts, memory before/after, complete apply/restore times, and cleanup results.
 5. Remove the temporary scheme environment variables afterward. Each rerun needs a new root. The test deletes its own device even after a thrown error. If the runner is interrupted, `created-uuid.txt` identifies the only cleanup target; use that exact UUID with `simctl --set <root>/Devices`, never `all` or the default device set.
 
-Memory is the app’s sum of `top MEM` values for the simulator launchd process tree, not host-wide RAM saved. Both samples use the same fixture app and settling interval. Repeat runs and report sample spread before making performance claims. App launch and retained documents do not cover share-sheet interaction, location, StoreKit, notifications, or every application workflow; validate the functions your chosen profile needs separately.
+The report’s `beforeMemoryBytes` and `afterMemoryBytes` fields record **Process footprint** for the simulator’s process tree. Both samples use the same fixture app and settling interval. Repeat runs and report sample spread before making performance claims. Verify share-sheet interaction, location, StoreKit, notifications, and other workflows your chosen profile needs separately from the app launch and document retention checks.
 
 ### Read the timings and logs
 

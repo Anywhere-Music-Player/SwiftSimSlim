@@ -106,15 +106,11 @@ struct SimulatorRow: View {
 
         Group {
           if device.isBooted, let measurement = model.measurements[device.udid] {
-            if measurement.sharedCacheUnshared == true {
-              MemoryWarningButton(measurement: measurement, device: device) {
-                managementSheet = .servicePreview([device], unslim: false)
-              }
-            } else {
-              Text(measurement.memoryText)
-                .font(.subheadline.monospacedDigit())
-                .help("Memory footprint of the simulator’s processes")
+            MemoryDetailsButton(measurement: measurement, device: device) {
+              managementSheet = .servicePreview([device], unslim: false)
             }
+          } else if device.isBooted, let error = device.memoryError {
+            Text("N/A").foregroundStyle(.secondary).help(error)
           } else {
             Text("—")
               .foregroundStyle(.tertiary)
@@ -159,7 +155,7 @@ struct SimulatorRow: View {
 
 }
 
-private struct MemoryWarningButton: View {
+private struct MemoryDetailsButton: View {
   @Environment(AppModel.self) private var model
   let measurement: SimulatorMeasurement
   let device: SimulatorDevice
@@ -171,41 +167,54 @@ private struct MemoryWarningButton: View {
       showsDetails = true
     } label: {
       HStack(spacing: 3) {
-        Text(measurement.memoryText)
+        Text(measurement.residentText)
           .font(.subheadline.monospacedDigit())
-        Image(systemName: "exclamationmark.triangle.fill")
-          .foregroundStyle(.orange)
+        if measurement.sharedCacheUnshared == true {
+          Image(systemName: "exclamationmark.triangle.fill")
+            .foregroundStyle(.orange)
+        }
       }
       .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .accessibilityLabel("RAM warning, \(measurement.memoryText)")
-    .help("System libraries may be using extra RAM. Click for details.")
+    .accessibilityLabel(
+      measurement.sharedCacheUnshared == true
+        ? "Resident RAM, \(measurement.residentText), system library warning"
+        : "Resident RAM, \(measurement.residentText)"
+    )
+    .help("Estimated resident RAM. Click for the memory breakdown.")
     .popover(isPresented: $showsDetails) {
       VStack(alignment: .leading, spacing: 8) {
-        Text("System libraries may be using extra RAM").font(.headline)
+        Text("Memory · \(device.name)").font(.headline)
+        LabeledContent("Resident RAM", value: measurement.residentText)
+        LabeledContent("Compressed or swapped", value: measurement.compressedOrSwappedText)
+        LabeledContent("Process footprint", value: measurement.footprintText)
         Text(
-          "macOS may keep private copies of some library pages for each process. The footprint includes compressed pages. There is no known simulator setting to force sharing."
-        )
-        Text("\(measurement.memoryText) across \(measurement.processes) processes")
-          .font(.caption).foregroundStyle(.secondary)
-        if let disabled = device.managedDisabled {
+          "Resident RAM counts shared pages once across these \(measurement.processes) processes. Some pages may also be shared with other simulators. Compressed or swapped is the original size of those pages. Process footprint includes compressed pages."
+        ).font(.caption).foregroundStyle(.secondary)
+        if measurement.sharedCacheUnshared == true {
           Divider()
-          if disabled < device.managedTotal {
-            Text("Disabling optional services can reduce the number of processes using RAM.")
-            Button("Review Optional Services…") {
-              showsDetails = false
-              reviewServices()
+          Text("System libraries may be using extra RAM").font(.headline)
+          Text(
+            "macOS may keep private copies of library pages for each process. There is no known simulator setting to force sharing."
+          )
+          if let disabled = device.managedDisabled {
+            if disabled < device.managedTotal {
+              Text("Disabling optional services can reduce the number of processes using RAM.")
+              Button("Review Optional Services…") {
+                showsDetails = false
+                reviewServices()
+              }
+              .disabled(model.isOperating(device))
+            } else {
+              Text("All optional services managed by SwiftSimSlim are already disabled.")
             }
-            .disabled(model.isOperating(device))
-          } else {
-            Text("All optional services managed by SwiftSimSlim are already disabled.")
           }
+          Link(
+            "Shared cache investigation",
+            destination: URL(string: "https://github.com/MobAI-App/simslim/issues/73")!)
         }
-        Link(
-          "Shared cache investigation",
-          destination: URL(string: "https://github.com/MobAI-App/simslim/issues/73")!)
       }
       .padding()
       .frame(width: 320, alignment: .leading)

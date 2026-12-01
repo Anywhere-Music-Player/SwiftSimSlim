@@ -422,7 +422,8 @@ struct ContentView: View {
       Text("BOOT").frame(width: columns.boot, alignment: .leading)
       Text("SERVICES").frame(width: columns.services, alignment: .leading)
       Text("DISK SIZE").frame(width: columns.disk, alignment: .leading)
-      Text("RAM USAGE").frame(width: columns.ram, alignment: .leading)
+      Text("RESIDENT RAM").frame(width: columns.ram, alignment: .leading)
+        .help("Estimated physical memory resident across this simulator’s processes")
       Color.clear.frame(width: columns.menu, height: 1)
     }
     .font(.system(size: 10, weight: .semibold))

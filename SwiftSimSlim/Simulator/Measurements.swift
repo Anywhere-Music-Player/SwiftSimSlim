@@ -15,35 +15,41 @@ extension SwiftSimSlimBackend {
     guard !devices.isEmpty else { return ([:], [:]) }
     var values: [String: SimulatorMeasurement] = [:]
     var errors: [String: String] = [:]
-    do {
-      let ps = try await runner.run("/bin/ps", ["-axo", "pid,ppid,%cpu,comm"], log: false).checked()
-      let top = try await runner.run("/usr/bin/top", ["-l", "1", "-stats", "pid,mem"], log: false)
-        .checked()
-      let children = MemoryParser.children(ps.text)
-      let sharingProcesses = MemoryParser.sharingProcesses(ps.text)
-      let footprint = MemoryParser.footprints(top.text)
-      for device in devices {
-        do {
-          let output = try await runner.run(
-            "/usr/bin/pgrep", ["-f", device.udid + "/data/var/run/launchd_bootstrap"], log: false
-          ).checked()
-          guard let field = output.text.split(whereSeparator: \.isWhitespace).first,
-            let root = Int(field)
-          else { throw SimulatorError("Simulator is not booted.") }
-          let pids = MemoryParser.tree(root: root, children: children)
-          var unshared: Bool?
-          if let pid = sharingProcesses.intersection(pids).min() {
-            unshared = await sharedCacheProbe.result(
-              device: device, rootPID: root, sharingPID: pid, runner: runner)
-          }
-          values[device.udid] = .init(
-            processes: pids.count, bytes: pids.reduce(0) { $0 + (footprint[$1] ?? 0) },
-            sharedCacheUnshared: unshared)
-        } catch { errors[device.udid] = error.localizedDescription }
-      }
-    } catch { for device in devices { errors[device.udid] = error.localizedDescription } }
+    for device in devices {
+      do {
+        let output = try await runner.run(
+          "/usr/bin/pgrep", ["-f", device.udid + "/data/var/run/launchd_bootstrap"], log: false
+        ).checked()
+        guard let root = Int(output.text), root > 0 else {
+          throw SimulatorError("Could not identify the simulator process.")
+        }
+        let report = try await memoryReport(rootPID: root)
+        var measurement = try report.measurement(rootPID: root)
+        if let pid = report.processes.filter({ $0.name == "sharingd" }).map(\.pid).min() {
+          measurement.sharedCacheUnshared = await sharedCacheProbe.result(
+            device: device, rootPID: root, sharingPID: pid, runner: runner)
+        }
+        values[device.udid] = measurement
+      } catch { errors[device.udid] = error.localizedDescription }
+    }
     return (values, errors)
   }
+
+  private func memoryReport(rootPID: Int) async throws -> FootprintReport {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "SwiftSimSlim-memory-" + UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(
+      at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appendingPathComponent("footprint.json")
+    _ = try await runner.run(
+      "/usr/bin/footprint",
+      ["-t", "-p", String(rootPID), "--noCategories", "--swapped", "-f", "bytes", "-j", file.path],
+      timeout: 15, log: false
+    ).checked()
+    return try JSONDecoder().decode(FootprintReport.self, from: Data(contentsOf: file))
+  }
+
   func diskSize(udid: String) async throws -> SimulatorDiskMeasurement {
     let device = try await find(udid)
     let root = try DiskStore.dataDirectory(device)
@@ -53,18 +59,56 @@ extension SwiftSimSlimBackend {
   }
 }
 
-enum MemoryParser {
-  static func sharingProcesses(_ text: String) -> Set<Int> {
-    Set(
-      text.split(separator: "\n").compactMap { line in
-        let fields = line.split(maxSplits: 3, whereSeparator: \.isWhitespace)
-        guard fields.count == 4, fields[3].split(separator: "/").last == "sharingd" else {
-          return nil
-        }
-        return Int(fields[0])
-      })
+/// The summary counts pages mapped by several processes in this tree once.
+struct FootprintReport: Decodable {
+  struct Process: Decodable {
+    struct Auxiliary: Decodable {
+      let physFootprint: Int64
+
+      enum CodingKeys: String, CodingKey {
+        case physFootprint = "phys_footprint"
+      }
+    }
+
+    let name: String
+    let pid: Int
+    let auxiliary: Auxiliary
   }
 
+  struct Summary: Decodable {
+    struct Total: Decodable {
+      let dirty, swapped, clean, reclaimable: Int64
+    }
+
+    let total: Total
+  }
+
+  let unit: String
+  let processes: [Process]
+  let summary: Summary
+  let errors: [String]
+
+  func measurement(rootPID: Int) throws -> SimulatorMeasurement {
+    let total = summary.total
+    guard unit == "byte", errors.isEmpty,
+      processes.contains(where: { $0.pid == rootPID && $0.name == "launchd_sim" }),
+      total.swapped >= 0, total.dirty >= total.swapped
+    else { throw SimulatorError("Incomplete simulator memory report.") }
+
+    func sum(_ a: Int64, _ b: Int64) throws -> Int64 {
+      let (value, overflow) = a.addingReportingOverflow(b)
+      guard b >= 0, !overflow else { throw SimulatorError("Invalid simulator memory counters.") }
+      return value
+    }
+    let resident = try sum(sum(total.dirty - total.swapped, total.clean), total.reclaimable)
+    let footprint = try processes.reduce(Int64(0)) { try sum($0, $1.auxiliary.physFootprint) }
+    return .init(
+      processes: processes.count, bytes: footprint, residentBytes: resident,
+      compressedOrSwappedBytes: total.swapped)
+  }
+}
+
+enum MemoryParser {
   static func cacheUnshared(_ output: String) -> Bool? {
     for line in output.split(separator: "\n") {
       let fields = line.split(whereSeparator: \.isWhitespace)
@@ -78,57 +122,6 @@ enum MemoryParser {
       return value * multiplier > 16 * 1_048_576
     }
     return nil
-  }
-
-  static func children(_ text: String) -> [Int: [Int]] {
-    var result: [Int: [Int]] = [:]
-    for line in text.split(separator: "\n") {
-      let parts = line.split(whereSeparator: \.isWhitespace)
-      if parts.count >= 4, let pid = Int(parts[0]), let parent = Int(parts[1]) {
-        result[parent, default: []].append(pid)
-      }
-    }
-    return result
-  }
-  static func tree(root: Int, children: [Int: [Int]]) -> Set<Int> {
-    var seen = Set<Int>()
-    var stack = [root]
-    while let next = stack.popLast() {
-      if seen.insert(next).inserted { stack.append(contentsOf: children[next] ?? []) }
-    }
-    return seen
-  }
-  static func bytes(_ text: String) -> Int64 {
-    var value = text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(
-      of: "+", with: "")
-    let multiplier: Double
-    switch value.last {
-    case "K":
-      multiplier = 1024
-      value.removeLast()
-    case "M":
-      multiplier = 1024 * 1024
-      value.removeLast()
-    case "G":
-      multiplier = 1024 * 1024 * 1024
-      value.removeLast()
-    case "B":
-      multiplier = 1
-      value.removeLast()
-    default: multiplier = 1
-    }
-    guard let number = Double(value), number.isFinite, number >= 0,
-      number * multiplier < Double(Int64.max)
-    else { return 0 }
-    return Int64(number * multiplier)
-  }
-  static func footprints(_ text: String) -> [Int: Int64] {
-    var result: [Int: Int64] = [:]
-    for line in text.split(separator: "\n") {
-      let fields = line.split(whereSeparator: \.isWhitespace)
-      if fields.count >= 2, let pid = Int(fields[0]) { result[pid] = bytes(String(fields[1])) }
-    }
-    return result
   }
 }
 
