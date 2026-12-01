@@ -34,6 +34,7 @@ SwiftSimSlim calls Apple’s `simctl` directly, with an in-process Swift backend
 | Disk analysis and cleanup | See where the full data-directory size goes; select caches, logs, temporary files, and optional downloaded assets or indexes. |
 | Wallpaper controls | Clean generated wallpaper textures, or explicitly disable wallpapers for a black background without deleting apps and their data. |
 | Apps & Data | List installed apps by size, uninstall an app, or selectively clear its Documents or other private data. |
+| Service profile files | Import or export the upstream-compatible JSON format from Services to keep. Import updates the selection. Apply it separately with Slim. |
 | Live service profiles | Apply a profile to an already booted simulator without an automatic restart, with readback verification and restart-needed reporting. |
 | Simulator management | Boot, shut down, rename, clone, erase, or delete individual simulators. |
 | Independent operations | Follow separate progress and logs for each device, with at most two heavy operations at once. |
@@ -181,7 +182,7 @@ The app saves the current service state before changing anything, then loads or 
 
 If an enabled job cannot load in the current boot session, its label appears in an expandable warning beside the simulator. **Restart Simulator** is a separate, explicit action; the live operation never restarts automatically. A failed or cancelled operation can leave partial service changes; **Restore Saved State** uses the existing restart-based recovery path.
 
-This applies the complete profile shown in the preview, including shared-service dependencies implied by the retained categories. It does not save an upstream CLI profile or install a background watcher. Restart-free application still takes time for service commands; no speedup is claimed until measured on a real runtime. Build and synthetic tests are separate from live and visual acceptance.
+This applies the complete profile shown in the preview, including shared-service dependencies implied by the retained categories. Use Profile Files in the sidebar to save the selection for the upstream CLI. Restart-free application still takes time for service commands; no speedup is claimed until measured on a real runtime. Build and synthetic tests are separate from live and visual acceptance.
 
 ## Disk analysis and cleanup
 

@@ -95,6 +95,30 @@ struct ProfileSidebar: View {
     model.diskCleanupCategories.filter(\.canClean)
   }
 
+  private func chooseProfile(importing: Bool) {
+    let panel = importing ? NSOpenPanel() : NSSavePanel()
+    panel.allowedContentTypes = [.json]
+    panel.nameFieldStringValue = "profile.json"
+    panel.begin { response in
+      guard response == .OK, let url = panel.url else { return }
+      do {
+        if importing {
+          let handle = try FileHandle(forReadingFrom: url)
+          defer { try? handle.close() }
+          let limit = 256 * 1024
+          let data = try handle.read(upToCount: limit + 1) ?? Data()
+          guard data.count <= limit else { throw SimulatorError("The profile exceeds 256 KB.") }
+          try model.importServiceProfile(data)
+        } else {
+          try ServiceProfileFile(categories: model.keptCategoryIDs, labels: model.keptServiceLabels)
+            .data().write(to: url, options: .atomic)
+        }
+      } catch {
+        model.presentedError = .init(message: error.localizedDescription)
+      }
+    }
+  }
+
   private var memoryContent: some View {
     VStack(alignment: .leading, spacing: 15) {
       stateLegend
@@ -111,6 +135,15 @@ struct ProfileSidebar: View {
           Text("Services to keep")
             .font(.headline)
           Spacer()
+          Menu {
+            Button("Import Profile…") { chooseProfile(importing: true) }
+            Button("Export Profile…") { chooseProfile(importing: false) }
+          } label: {
+            Label("Profile Files", systemImage: "doc")
+          }
+          .menuStyle(.borderlessButton)
+          .fixedSize()
+          .disabled(model.categories.isEmpty)
           Button("Full Slim") { model.resetProfile() }
             .buttonStyle(.plain)
             .foregroundStyle(.tint)
