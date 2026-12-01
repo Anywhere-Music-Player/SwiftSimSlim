@@ -691,7 +691,8 @@ final class AppModel {
         Task { @MainActor [weak self] in self?.receive(event, ticket: ticket) }
       }
       let backend = SwiftSimSlimBackend(
-        runner: runner, deviceSets: base.deviceSets, writeOverrides: base.writeOverrides)
+        runner: runner, deviceSets: base.deviceSets, sharedCacheProbe: base.sharedCacheProbe,
+        writeOverrides: base.writeOverrides)
       record(.info, "\(device.name): \(ticket.action.title)")
       switch ticket.action {
       case .inspectApps:

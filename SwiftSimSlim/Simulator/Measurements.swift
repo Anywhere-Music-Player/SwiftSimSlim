@@ -20,6 +20,7 @@ extension SwiftSimSlimBackend {
       let top = try await runner.run("/usr/bin/top", ["-l", "1", "-stats", "pid,mem"], log: false)
         .checked()
       let children = MemoryParser.children(ps.text)
+      let sharingProcesses = MemoryParser.sharingProcesses(ps.text)
       let footprint = MemoryParser.footprints(top.text)
       for device in devices {
         do {
@@ -30,8 +31,14 @@ extension SwiftSimSlimBackend {
             let root = Int(field)
           else { throw SimulatorError("Simulator is not booted.") }
           let pids = MemoryParser.tree(root: root, children: children)
+          var unshared: Bool?
+          if let pid = sharingProcesses.intersection(pids).min() {
+            unshared = await sharedCacheProbe.result(
+              device: device, rootPID: root, sharingPID: pid, runner: runner)
+          }
           values[device.udid] = .init(
-            processes: pids.count, bytes: pids.reduce(0) { $0 + (footprint[$1] ?? 0) })
+            processes: pids.count, bytes: pids.reduce(0) { $0 + (footprint[$1] ?? 0) },
+            sharedCacheUnshared: unshared)
         } catch { errors[device.udid] = error.localizedDescription }
       }
     } catch { for device in devices { errors[device.udid] = error.localizedDescription } }
@@ -47,6 +54,32 @@ extension SwiftSimSlimBackend {
 }
 
 enum MemoryParser {
+  static func sharingProcesses(_ text: String) -> Set<Int> {
+    Set(
+      text.split(separator: "\n").compactMap { line in
+        let fields = line.split(maxSplits: 3, whereSeparator: \.isWhitespace)
+        guard fields.count == 4, fields[3].split(separator: "/").last == "sharingd" else {
+          return nil
+        }
+        return Int(fields[0])
+      })
+  }
+
+  static func cacheUnshared(_ output: String) -> Bool? {
+    for line in output.split(separator: "\n") {
+      let fields = line.split(whereSeparator: \.isWhitespace)
+      guard fields.count >= 5, fields.last == "__DATA_CONST" else { continue }
+      let number = fields[0].prefix { $0.isNumber || $0 == "." }
+      guard let value = Double(number), value.isFinite else { return nil }
+      let suffix = fields[0].dropFirst(number.count)
+      let unit = suffix.isEmpty ? fields[1] : suffix
+      let units: [Substring: Double] = ["B": 1, "KB": 1024, "MB": 1_048_576, "GB": 1_073_741_824]
+      guard let multiplier = units[unit] else { return nil }
+      return value * multiplier > 16 * 1_048_576
+    }
+    return nil
+  }
+
   static func children(_ text: String) -> [Int: [Int]] {
     var result: [Int: [Int]] = [:]
     for line in text.split(separator: "\n") {
@@ -96,5 +129,33 @@ enum MemoryParser {
       if fields.count >= 2, let pid = Int(fields[0]) { result[pid] = bytes(String(fields[1])) }
     }
     return result
+  }
+}
+
+/// Reuse the diagnosis across automatic and manual RAM refreshes for this process lifetime.
+actor SharedCacheProbe {
+  private struct Entry {
+    let root: Int
+    let sharing: Int
+    let result: Task<Bool?, Never>
+  }
+  private var entries: [String: Entry] = [:]
+
+  func result(device: RawDevice, rootPID: Int, sharingPID: Int, runner: CommandRunner) async
+    -> Bool?
+  {
+    let key = device.set + "/" + device.udid
+    if let entry = entries[key], entry.root == rootPID, entry.sharing == sharingPID {
+      return await entry.result.value
+    }
+    let probe = Task {
+      let result = try? await runner.run(
+        "/usr/bin/footprint", ["-p", String(sharingPID)],
+        timeout: 5, log: false
+      ).checked()
+      return result.flatMap { MemoryParser.cacheUnshared($0.text) }
+    }
+    entries[key] = Entry(root: rootPID, sharing: sharingPID, result: probe)
+    return await probe.value
   }
 }

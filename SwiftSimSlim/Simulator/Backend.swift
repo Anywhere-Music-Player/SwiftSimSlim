@@ -15,10 +15,12 @@ struct RawDevice: Sendable, Decodable {
 
 /// In-process Swift implementation. No bundled CLI, daemon, or helper service.
 struct SwiftSimSlimBackend: Sendable {
+  let sharedCacheProbe: SharedCacheProbe
   let runner: CommandRunner
   let deviceSets: [String]
   let writeOverrides: @Sendable (String, Set<String>) async throws -> Void
   init(deviceSets: [String] = ["", "testing"], report: @escaping OperationReporter = { _ in }) {
+    self.sharedCacheProbe = SharedCacheProbe()
     self.deviceSets = deviceSets
     runner = CommandRunner(report: report)
     writeOverrides = { try DisabledStore.merge(udid: $0, desired: $1) }
@@ -26,10 +28,12 @@ struct SwiftSimSlimBackend: Sendable {
 
   init(
     runner: CommandRunner, deviceSets: [String] = ["", "testing"],
+    sharedCacheProbe: SharedCacheProbe = SharedCacheProbe(),
     writeOverrides: @escaping @Sendable (String, Set<String>) async throws -> Void = {
       try DisabledStore.merge(udid: $0, desired: $1)
     }
   ) {
+    self.sharedCacheProbe = sharedCacheProbe
     self.runner = runner
     self.writeOverrides = writeOverrides
     self.deviceSets = deviceSets

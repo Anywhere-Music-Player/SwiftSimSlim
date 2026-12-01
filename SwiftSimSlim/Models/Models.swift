@@ -56,6 +56,8 @@ struct SimulatorMeasurement: Sendable, Decodable, Equatable {
   let processes: Int
   let bytes: Int64
 
+  var sharedCacheUnshared: Bool? = nil
+
   var memoryText: String {
     ByteCountFormatter.string(fromByteCount: bytes, countStyle: .memory)
   }

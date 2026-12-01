@@ -99,8 +99,19 @@ struct SimulatorRow: View {
 
         Group {
           if let measurement = model.measurements[device.udid] {
-            Text(measurement.memoryText)
-              .font(.subheadline.monospacedDigit())
+            HStack(spacing: 3) {
+              Text(measurement.memoryText)
+                .font(.subheadline.monospacedDigit())
+              if measurement.sharedCacheUnshared == true {
+                Image(systemName: "exclamationmark.triangle.fill")
+                  .foregroundStyle(.orange)
+                  .accessibilityLabel("Possible unshared system library cache")
+              }
+            }
+            .help(
+              measurement.sharedCacheUnshared == true
+                ? "Processes appear to keep separate copies of system libraries. This can increase RAM usage even after slimming."
+                : "Memory footprint of the simulator’s processes")
           } else {
             Text("—")
               .foregroundStyle(.tertiary)
