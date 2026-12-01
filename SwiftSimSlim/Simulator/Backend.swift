@@ -168,7 +168,8 @@ struct SwiftSimSlimBackend: Sendable {
           udid: device.udid, name: device.name, state: device.state, osVersion: device.osVersion,
           managedDisabled: count, managedTotal: ServiceCatalog.slimmable.count,
           statusError: statusError,
-          memory: memory.values[device.udid], memoryError: memory.errors[device.udid]))
+          memory: memory.values[device.udid], memoryError: memory.errors[device.udid],
+          deviceSet: device.set))
     }
     return devices
   }

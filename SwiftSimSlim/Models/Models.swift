@@ -17,6 +17,7 @@ struct SimulatorDevice: Sendable, Decodable, Identifiable, Equatable {
   let statusError: String?
   let memory: SimulatorMeasurement?
   let memoryError: String?
+  var deviceSet: String? = nil
 
   var id: String { udid }
   var isBooted: Bool { state == "Booted" }

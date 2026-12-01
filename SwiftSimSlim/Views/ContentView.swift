@@ -3,6 +3,10 @@ import SwiftUI
 
 struct ContentView: View {
   @Environment(AppModel.self) private var model
+  @AppStorage("simulatorLayout") private var layout = SimulatorLayout.table
+  @AppStorage("tableScreenPreviews") private var tablePreviews = false
+  @State private var previews = ScreenPreviews()
+  @Environment(\.scenePhase) private var scenePhase
   @State private var searchText = ""
   @State private var searchIsExpanded = false
   @State private var managementSheet: SimulatorManagementSheet?
@@ -58,7 +62,7 @@ struct ContentView: View {
         }
         selectionBar
         Divider()
-        simulatorTable
+        simulatorList
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         Divider()
         ActivityPanel()
@@ -294,6 +298,19 @@ struct ContentView: View {
         }
 
         Spacer()
+        if layout == .table {
+          Toggle("Show Previews", isOn: $tablePreviews)
+            .toggleStyle(.checkbox)
+            .fixedSize()
+        }
+        Picker("Simulator layout", selection: $layout) {
+          ForEach(SimulatorLayout.allCases, id: \.self) { option in
+            Text(option.rawValue).tag(option)
+          }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
       }
       .controlSize(.regular)
 
@@ -319,71 +336,98 @@ struct ContentView: View {
     .animation(.easeInOut(duration: 0.2), value: model.batches)
   }
 
+  private var simulatorList: some View {
+    Group {
+      if model.isRefreshing && model.devices.isEmpty {
+        ProgressView("Loading simulators…")
+      } else if filteredDevices.isEmpty {
+        ContentUnavailableView(
+          searchText.isEmpty ? "No iOS Simulators" : "No Matches", systemImage: "iphone.slash",
+          description: Text(
+            searchText.isEmpty
+              ? "Install an iOS Simulator runtime in Xcode."
+              : "Try a different name, UDID, or iOS version."))
+      } else if layout == .grid {
+        ScrollView {
+          LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 12)], spacing: 12) {
+            ForEach(filteredDevices) { device in
+              SimulatorCard(
+                device: device, diskCleanupCategories: selectedCleanableDiskCategories,
+                managementSheet: $managementSheet)
+            }
+          }
+          .padding(12)
+        }
+      } else {
+        simulatorTable
+      }
+    }
+    .environment(previews)
+    .backgroundPreferenceValue(ScreenBounds.self) { anchors in
+      GeometryReader { geometry in
+        let viewport = CGRect(origin: .zero, size: geometry.size)
+        let screens = Set(
+          anchors.keys.filter { key in
+            anchors[key].map { viewport.intersects(geometry[$0]) } ?? false
+          })
+        let visible = scenePhase != .background && (layout == .grid || tablePreviews) ? screens : []
+        Color.clear.onChange(of: visible, initial: true) { _, new in
+          previews.show(new, capture: model.screenThumbnail)
+        }
+      }
+    }
+    .task(id: scenePhase != .background && (layout == .grid || tablePreviews)) {
+      guard scenePhase != .background, layout == .grid || tablePreviews else { return }
+      while !Task.isCancelled {
+        do { try await Task.sleep(for: .seconds(4)) } catch { return }
+        previews.refresh(capture: model.screenThumbnail)
+      }
+    }
+    .onDisappear { previews.show([], capture: model.screenThumbnail) }
+  }
+
   private var simulatorTable: some View {
     GeometryReader { viewport in
+      let columns =
+        viewport.size.width >= SimulatorColumns.regular.minimumWidth
+        ? SimulatorColumns.regular : .compact
       ScrollView(.horizontal) {
         VStack(spacing: 0) {
-          tableHeader
+          tableHeader(columns)
           Divider()
-
-          GeometryReader { geometry in
-            Group {
-              if model.isRefreshing && model.devices.isEmpty {
-                VStack(spacing: 12) {
-                  ProgressView()
-                  Text("Loading simulators…")
-                    .foregroundStyle(.secondary)
-                }
-                .frame(width: geometry.size.width, height: geometry.size.height)
-              } else if filteredDevices.isEmpty {
-                ContentUnavailableView(
-                  searchText.isEmpty ? "No iOS Simulators" : "No Matches",
-                  systemImage: "iphone.slash",
-                  description: Text(
-                    searchText.isEmpty
-                      ? "Install an iOS Simulator runtime in Xcode."
-                      : "Try a different name, UDID, or iOS version.")
-                )
-                .frame(width: geometry.size.width, height: geometry.size.height)
-              } else {
-                ScrollView {
-                  LazyVStack(spacing: 0) {
-                    ForEach(filteredDevices) { device in
-                      SimulatorRow(
-                        device: device,
-                        diskCleanupCategories: selectedCleanableDiskCategories,
-                        managementSheet: $managementSheet
-                      )
-                      Divider().padding(.leading, 48)
-                    }
-                  }
-                  .frame(width: geometry.size.width, alignment: .top)
-                }
+          ScrollView {
+            LazyVStack(spacing: 0) {
+              ForEach(filteredDevices) { device in
+                SimulatorRow(
+                  device: device, diskCleanupCategories: selectedCleanableDiskCategories,
+                  managementSheet: $managementSheet, showPreview: tablePreviews, columns: columns)
+                Divider().padding(.leading, 48)
               }
             }
-            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
           }
         }
-        .frame(width: max(viewport.size.width, 950), height: viewport.size.height, alignment: .top)
+        .frame(
+          width: max(viewport.size.width, columns.minimumWidth),
+          height: viewport.size.height, alignment: .top)
       }
     }
   }
 
-  private var tableHeader: some View {
-    HStack(spacing: 12) {
-      Color.clear.frame(width: 30, height: 1)
+  private func tableHeader(_ columns: SimulatorColumns) -> some View {
+    HStack(spacing: columns.spacing) {
+      Color.clear.frame(width: columns.selection, height: 1)
       Text("SIMULATOR")
-        .frame(minWidth: 255, maxWidth: .infinity, alignment: .leading)
-      Text("RUNTIME").frame(width: 74, alignment: .leading)
-      Text("BOOT").frame(width: 86, alignment: .leading)
-      Text("SERVICES").frame(width: 150, alignment: .leading)
-      Text("DISK SIZE").frame(width: 105, alignment: .leading)
-      Text("RAM USAGE").frame(width: 82, alignment: .leading)
-      Color.clear.frame(width: 28, height: 1)
+        .frame(minWidth: columns.simulator, maxWidth: .infinity, alignment: .leading)
+      Text("RUNTIME").frame(width: columns.runtime, alignment: .leading)
+      Text("BOOT").frame(width: columns.boot, alignment: .leading)
+      Text("SERVICES").frame(width: columns.services, alignment: .leading)
+      Text("DISK SIZE").frame(width: columns.disk, alignment: .leading)
+      Text("RAM USAGE").frame(width: columns.ram, alignment: .leading)
+      Color.clear.frame(width: columns.menu, height: 1)
     }
     .font(.system(size: 10, weight: .semibold))
     .foregroundStyle(.secondary)
-    .padding(.horizontal, 18)
+    .padding(.horizontal, columns.inset)
     .padding(.vertical, 8)
     .background(Color(nsColor: .controlBackgroundColor).opacity(0.65))
   }

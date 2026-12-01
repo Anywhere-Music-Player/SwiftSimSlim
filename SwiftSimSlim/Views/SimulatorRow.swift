@@ -7,6 +7,9 @@ struct SimulatorRow: View {
   let diskCleanupCategories: [DiskCleanupCategory]
   @Binding var managementSheet: SimulatorManagementSheet?
 
+  var showPreview = false
+  var columns: SimulatorColumns = .regular
+
   private var isSelected: Bool { model.selectedUDIDs.contains(device.udid) }
   private var operation: String? { model.activeOperations[device.udid] }
   private var isAnalyzingDisk: Bool {
@@ -28,14 +31,14 @@ struct SimulatorRow: View {
           .font(.caption).foregroundStyle(.orange)
         }
       }
-      HStack(spacing: 12) {
+      HStack(spacing: columns.spacing) {
         Button {
           model.toggleSelection(device.udid)
         } label: {
           Image(systemName: isSelected ? "checkmark.square.fill" : "square")
             .font(.title3)
             .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
-            .frame(width: 30, height: 30)
+            .frame(width: columns.selection, height: 30)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -43,16 +46,20 @@ struct SimulatorRow: View {
         .accessibilityLabel("Select \(device.name)")
 
         HStack(spacing: 10) {
-          Image(systemName: "iphone")
-            .font(.system(size: 19, weight: .medium))
-            .foregroundStyle(device.isBooted ? Color.blue : Color.secondary)
-            .frame(width: 35, height: 35)
-            .background(
-              (device.isBooted ? Color.blue : Color.secondary).opacity(0.09),
-              in: RoundedRectangle(cornerRadius: 9))
+          if showPreview {
+            ScreenThumbnail(device: device, compact: true).frame(width: 35, height: 44)
+          } else {
+            Image(systemName: "iphone")
+              .font(.system(size: 19, weight: .medium))
+              .foregroundStyle(device.isBooted ? Color.blue : Color.secondary)
+              .frame(width: 35, height: 35)
+              .background(
+                (device.isBooted ? Color.blue : Color.secondary).opacity(0.09),
+                in: RoundedRectangle(cornerRadius: 9))
+          }
           VStack(alignment: .leading, spacing: 2) {
             Text(device.name)
-              .font(.subheadline.weight(.semibold))
+              .font(.subheadline.weight(.semibold)).lineLimit(1).help(device.name)
             HStack(spacing: 5) {
               Text(device.udid)
                 .font(.system(size: 9, design: .monospaced))
@@ -75,26 +82,26 @@ struct SimulatorRow: View {
             }
           }
         }
-        .frame(minWidth: 255, maxWidth: .infinity, alignment: .leading)
+        .frame(minWidth: columns.simulator, maxWidth: .infinity, alignment: .leading)
 
-        Text("iOS \(device.osVersion)")
+        Text("iOS \(device.osVersion)").lineLimit(1).help("iOS \(device.osVersion)")
           .font(.subheadline)
-          .frame(width: 74, alignment: .leading)
+          .frame(width: columns.runtime, alignment: .leading)
 
         BootStateView(isBooted: device.isBooted)
-          .frame(width: 86, alignment: .leading)
+          .frame(width: columns.boot, alignment: .leading)
 
         ServiceStateView(
           state: model.slimState(for: device),
           isCached: model.stateIsCached(for: device),
           operation: isAnalyzingDisk ? nil : operation
         )
-        .frame(width: 150, alignment: .leading)
+        .frame(width: columns.services, alignment: .leading)
 
         Text(isAnalyzingDisk ? "Analyzing…" : model.diskSizeText(for: device))
           .font(.subheadline.monospacedDigit())
           .foregroundStyle(model.diskSizes[device.udid] == nil ? .tertiary : .secondary)
-          .frame(width: 105, alignment: .leading)
+          .frame(width: columns.disk, alignment: .leading)
           .help("Current allocated size of this simulator on disk")
 
         Group {
@@ -117,128 +124,19 @@ struct SimulatorRow: View {
               .foregroundStyle(.tertiary)
           }
         }
-        .frame(width: 82, alignment: .leading)
+        .frame(width: columns.ram, alignment: .leading)
 
         Menu {
-          Section("Power") {
-            if device.isBooted {
-              Button {
-                Task { await model.shutdownSimulator(device) }
-              } label: {
-                Label("Shut Down Simulator", systemImage: "stop.fill")
-              }
-            } else {
-              Button {
-                Task { await model.bootSimulator(device) }
-              } label: {
-                Label("Boot Simulator", systemImage: "play.fill")
-              }
-            }
-          }
-          .disabled(model.isOperating(device))
-
-          Section("Service Profile") {
-            Button {
-              managementSheet = .slimmingRecommendation([device])
-            } label: {
-              Label("Slim Simulator", systemImage: "minus.circle")
-            }
-
-            Button {
-              managementSheet = .servicePreview([device], unslim: true)
-            } label: {
-              Label("Unslim Simulator", systemImage: "plus.circle")
-            }
-            Button("Preview Service Changes…") {
-              managementSheet = .servicePreview([device], unslim: false)
-            }
-            SavedStateActions(device: device)
-          }
-          .disabled(model.isOperating(device))
-
-          Section("Disk Space") {
-            Button("Manage Apps & Data…") { managementSheet = .appStorage(device) }
-              .disabled(model.isOperating(device))
-            Button(role: .destructive) {
-              managementSheet = .diskCleanup([device], diskCleanupCategories)
-            } label: {
-              Label("Clean Disk Data", systemImage: "externaldrive.badge.xmark")
-            }
-            .disabled(!model.canCleanDisk([device]))
-          }
-          .disabled(model.isOperating(device))
-
-          Section("Simulator") {
-            Button {
-              managementSheet = .clone(device)
-            } label: {
-              Label("Clone Simulator", systemImage: "plus.square.on.square")
-            }
-
-            Button {
-              managementSheet = .rename(device)
-            } label: {
-              Label("Rename Simulator", systemImage: "pencil")
-            }
-          }
-          .disabled(model.isOperating(device))
-
-          Section("Finder") {
-            Button {
-              openInFinder(simulatorDirectoryURL)
-            } label: {
-              Label("Show Simulator in Finder", systemImage: "folder")
-            }
-
-            Button {
-              openInFinder(appDataContainersURL)
-            } label: {
-              Label("Show App Data Containers in Finder", systemImage: "folder.badge.gearshape")
-            }
-          }
-
-          Section("Status") {
-            Button {
-              Task { await model.refresh() }
-            } label: {
-              Label("Refresh Simulator Status", systemImage: "arrow.clockwise")
-            }
-
-            Button {
-              Task { await model.measure(device) }
-            } label: {
-              Label("Refresh RAM", systemImage: "memorychip")
-            }
-            .disabled(!device.isBooted || model.isOperating(device))
-          }
-
-          Section("Selection") {
-            Button(isSelected ? "Deselect Simulator" : "Select Simulator") {
-              model.toggleSelection(device.udid)
-            }
-          }
-
-          Section("Destructive Actions") {
-            Button(role: .destructive) {
-              managementSheet = .erase([device])
-            } label: {
-              Label("Erase Simulator", systemImage: "eraser")
-            }
-
-            Button(role: .destructive) {
-              managementSheet = .delete([device])
-            } label: {
-              Label("Delete Simulator", systemImage: "trash")
-            }
-          }
-          .disabled(model.isOperating(device))
+          SimulatorActions(
+            device: device, diskCleanupCategories: diskCleanupCategories,
+            managementSheet: $managementSheet)
         } label: {
           Image(systemName: "ellipsis")
             .frame(width: 20)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .frame(width: 28)
+        .frame(width: columns.menu)
       }
 
       if let operation, !isAnalyzingDisk {
@@ -258,9 +156,132 @@ struct SimulatorRow: View {
         .padding(.leading, 48)
       }
     }
-    .padding(.horizontal, 18)
+    .padding(.horizontal, columns.inset)
     .padding(.vertical, 9)
     .background(isSelected ? Color.accentColor.opacity(0.075) : Color.clear)
+  }
+
+}
+struct SimulatorActions: View {
+  @Environment(AppModel.self) private var model
+  let device: SimulatorDevice
+  let diskCleanupCategories: [DiskCleanupCategory]
+  @Binding var managementSheet: SimulatorManagementSheet?
+  private var isSelected: Bool { model.selectedUDIDs.contains(device.udid) }
+
+  var body: some View {
+    Section("Power") {
+      if device.isBooted {
+        Button {
+          Task { await model.shutdownSimulator(device) }
+        } label: {
+          Label("Shut Down Simulator", systemImage: "stop.fill")
+        }
+      } else {
+        Button {
+          Task { await model.bootSimulator(device) }
+        } label: {
+          Label("Boot Simulator", systemImage: "play.fill")
+        }
+      }
+    }
+    .disabled(model.isOperating(device))
+
+    Section("Service Profile") {
+      Button {
+        managementSheet = .slimmingRecommendation([device])
+      } label: {
+        Label("Slim Simulator", systemImage: "minus.circle")
+      }
+
+      Button {
+        managementSheet = .servicePreview([device], unslim: true)
+      } label: {
+        Label("Unslim Simulator", systemImage: "plus.circle")
+      }
+      Button("Preview Service Changes…") {
+        managementSheet = .servicePreview([device], unslim: false)
+      }
+      SavedStateActions(device: device)
+    }
+    .disabled(model.isOperating(device))
+
+    Section("Disk Space") {
+      Button("Manage Apps & Data…") { managementSheet = .appStorage(device) }
+        .disabled(model.isOperating(device))
+      Button(role: .destructive) {
+        managementSheet = .diskCleanup([device], diskCleanupCategories)
+      } label: {
+        Label("Clean Disk Data", systemImage: "externaldrive.badge.xmark")
+      }
+      .disabled(!model.canCleanDisk([device]))
+    }
+    .disabled(model.isOperating(device))
+
+    Section("Simulator") {
+      Button {
+        managementSheet = .clone(device)
+      } label: {
+        Label("Clone Simulator", systemImage: "plus.square.on.square")
+      }
+
+      Button {
+        managementSheet = .rename(device)
+      } label: {
+        Label("Rename Simulator", systemImage: "pencil")
+      }
+    }
+    .disabled(model.isOperating(device))
+
+    Section("Finder") {
+      Button {
+        openInFinder(simulatorDirectoryURL)
+      } label: {
+        Label("Show Simulator in Finder", systemImage: "folder")
+      }
+
+      Button {
+        openInFinder(appDataContainersURL)
+      } label: {
+        Label("Show App Data Containers in Finder", systemImage: "folder.badge.gearshape")
+      }
+    }
+
+    Section("Status") {
+      Button {
+        Task { await model.refresh() }
+      } label: {
+        Label("Refresh Simulator Status", systemImage: "arrow.clockwise")
+      }
+
+      Button {
+        Task { await model.measure(device) }
+      } label: {
+        Label("Refresh RAM", systemImage: "memorychip")
+      }
+      .disabled(!device.isBooted || model.isOperating(device))
+    }
+
+    Section("Selection") {
+      Button(isSelected ? "Deselect Simulator" : "Select Simulator") {
+        model.toggleSelection(device.udid)
+      }
+    }
+
+    Section("Destructive Actions") {
+      Button(role: .destructive) {
+        managementSheet = .erase([device])
+      } label: {
+        Label("Erase Simulator", systemImage: "eraser")
+      }
+
+      Button(role: .destructive) {
+        managementSheet = .delete([device])
+      } label: {
+        Label("Delete Simulator", systemImage: "trash")
+      }
+    }
+    .disabled(model.isOperating(device))
   }
 
   private var simulatorDirectoryURL: URL {

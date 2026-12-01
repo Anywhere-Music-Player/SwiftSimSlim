@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Observation
 
@@ -441,6 +442,11 @@ final class AppModel {
 
   func select(_ udids: Set<String>) {
     selectedUDIDs = udids
+  }
+
+  func screenThumbnail(_ screen: SimulatorScreen) async throws -> CGImage {
+    guard let backend else { throw SimulatorError("Backend unavailable.") }
+    return try await backend.screenThumbnail(screen)
   }
 
   func clearSelection() {

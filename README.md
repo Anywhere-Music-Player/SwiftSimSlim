@@ -34,6 +34,7 @@ SwiftSimSlim calls Apple’s `simctl` directly, with an in-process Swift backend
 | Disk analysis and cleanup | See where the full data-directory size goes; select caches, logs, temporary files, and optional downloaded assets or indexes. |
 | Wallpaper controls | Clean generated wallpaper textures, or explicitly disable wallpapers for a black background without deleting apps and their data. |
 | Apps & Data | List installed apps by size, uninstall an app, or selectively clear its Documents or other private data. |
+| Simulator screens | Switch between Table and Grid. Show Previews adds thumbnails to table rows. Only visible, booted screens refresh, every four seconds with up to four captures at once. Turning off table previews stops their captures. |
 | Service profile files | Import or export the upstream-compatible JSON format from Services to keep. Import updates the selection. Apply it separately with Slim. |
 | RAM diagnostics | An orange warning beside RAM Usage indicates possible private copies of the dyld cache. Hover for an explanation. |
 | Live service profiles | Apply a profile to an already booted simulator without an automatic restart, with readback verification and restart-needed reporting. |
