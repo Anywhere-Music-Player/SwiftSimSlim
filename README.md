@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/images/swiftsimslim-icon.png?v=ccff5f58" alt="SwiftSimSlim app icon with iPhone and green RAM on a blue grid" width="144" height="144">
   <h1>SwiftSimSlim</h1>
-  <p>A native macOS app for managing and slimming iOS simulators.</p>
+  <p>Reduce the RAM used by iOS simulators, reclaim disk space, and see running devices side by side.</p>
   <p>
     <a href="https://github.com/Anywhere-Music-Player/SwiftSimSlim/releases/latest"><img src="https://img.shields.io/github/v/release/Anywhere-Music-Player/SwiftSimSlim" alt="Latest release"></a>
     <img src="https://img.shields.io/badge/platform-macOS-007AFF" alt="Platform: macOS">
@@ -18,85 +18,84 @@
   </p>
 </div>
 
-SwiftSimSlim calls Apple’s `simctl` directly, with an in-process Swift backend, per-device progress, and command logs. Select the services your workflow needs, review a profile, and verify its state after applying it.
+A booted iOS simulator runs background services for features such as Siri, Spotlight, widgets, and photo analysis. **SwiftSimSlim helps save RAM on your Mac by disabling optional services your tests can run without.** Stopping those processes frees memory for Xcode, your app, and other simulators. Choose the features you want to keep, preview the changes, and restore the saved service state when you need it.
 
 <p align="center">
-  <a href="docs/images/swiftsimslim-overview.png"><img src="docs/images/swiftsimslim-overview.png" alt="SwiftSimSlim showing installed simulators, service categories, memory usage, and activity logs" width="1000"></a>
+  <a href="docs/images/swiftsimslim-screen-grid.png"><img src="docs/images/swiftsimslim-screen-grid.png" alt="SwiftSimSlim Grid with iPhone and iPad screen previews alongside a shutdown simulator" width="1000"></a>
 </p>
 
-## Highlights
+## How much RAM can it save?
 
-| Capability | What you can do |
+For a sense of scale, the original **simslim** project measured one simulator at **4.0 GB stock and 0.9 GB slimmed** on a 16 GB M1 Pro, with the same settling time. That 3.1 GB difference is an upstream measurement. Your result in SwiftSimSlim depends on the runtime, the services already running, the profile, and the app under test. [Upstream benchmark](https://github.com/MobAI-App/simslim/blob/7c52e891021e0bef13401f8c8ef0a10ced6e7eec/README.md#numbers)
+
+To measure your own setup, boot a simulator and note its **RAM Usage**. Apply a profile in **Memory Use**, reopen the same app, allow the same settling time, then choose **Refresh RAM** from the simulator’s row menu. The column shows the footprint of that simulator’s process tree. **Disk Size** measures storage separately.
+
+## New in 26.2
+
+- **Grid** shows the screens of several running simulators side by side. Visible screens refresh every four seconds, with up to four captures at once. Shutdown devices have a placeholder.
+- **Table** keeps the service state, disk size, and RAM columns in view. Turn on **Show Previews** for a miniature screen in each row. Turn it off to stop screen capture in the table.
+- **Services to keep → Profile Files** imports and exports service selections as JSON compatible with the upstream CLI. Import a profile, review the selected services, then apply it with **Slim**.
+- An orange warning beside **RAM Usage** flags signs that simulator processes are holding separate copies of system libraries. Hover over it for an explanation.
+
+<p align="center">
+  <a href="docs/images/swiftsimslim-table-previews.png"><img src="docs/images/swiftsimslim-table-previews.png" alt="Table with Show Previews enabled, screen thumbnails beside device names, and per-device actions" width="1000"></a>
+</p>
+
+The grid and table above show the native SwiftUI views with a sample device list and screen captures from iOS 27.3 simulators. [26.2 release notes](docs/releases/26.2.md)
+
+## Other tools
+
+| Tool | What you can do |
 | --- | --- |
-| Service profiles | Slim or re-enable allowlisted services while keeping required compatibility services enabled. |
-| Preview and recovery | Review planned changes, save the original service state, export it as JSON, and restore a saved profile. |
-| Full Slim & Clean | Choose the service profile and individual cleanup categories with compact checkboxes in a resizable confirmation. All start selected; apps and durable data are preserved. |
-| Disk analysis and cleanup | See where the full data-directory size goes; select caches, logs, temporary files, and optional downloaded assets or indexes. |
-| Wallpaper controls | Clean generated wallpaper textures, or explicitly disable wallpapers for a black background without deleting apps and their data. |
-| Apps & Data | List installed apps by size, uninstall an app, or selectively clear its Documents or other private data. |
-| Simulator screens | Switch between Table and Grid. Show Previews adds thumbnails to table rows. Only visible, booted screens refresh, every four seconds with up to four captures at once. Turning off table previews stops their captures. |
-| Service profile files | Import or export the upstream-compatible JSON format from Services to keep. Import updates the selection. Apply it separately with Slim. |
-| RAM diagnostics | An orange warning beside RAM Usage indicates possible private copies of the dyld cache. Hover for an explanation. |
-| Live service profiles | Apply a profile to an already booted simulator without an automatic restart, with readback verification and restart-needed reporting. |
-| Simulator management | Boot, shut down, rename, clone, erase, or delete individual simulators. |
-| Independent operations | Follow separate progress and logs for each device, with at most two heavy operations at once. |
-| Boot-state preservation | Return a simulator to its original Booted or Shutdown state after a successful profile operation. |
+| Service profiles | Keep the categories or individual services your app needs. Preview each change, save the original state, and restore it later. A booted simulator can apply a profile without restarting. |
+| Full Slim & Clean | Apply a service profile and clear selected disk categories together. Review each step in the confirmation. Installed apps and their durable data are preserved. |
+| Disk analysis | See where a simulator’s disk space goes and how much the selected cleanup categories can reclaim. |
+| Apps & Data | See installed apps ordered by size, uninstall one, or selectively delete its documents and private data. |
+| Wallpapers | Clean generated wallpaper textures, or explicitly reset and disable wallpapers for a black background. |
+| Device management | Boot, shut down, rename, clone, erase, or delete a simulator. Track progress per device, with up to two heavy operations at once. |
 
-## New in 26.1.2
+<details>
+<summary><strong>See the disk cleanup, app storage, and wallpaper tools</strong></summary>
 
-- **Clean Wallpaper Cache…** now includes accumulated Home Screen runtime textures, with confirmation and preservation of wallpaper originals and settings.
-- **Disable Wallpapers…** explicitly removes wallpaper originals, configuration, and snapshots and disables PosterBoard for a black background. Apps and their data are kept. This experimental mode was checked on iOS 27.2; it is separate from routine cleanup.
-- **Full Slim & Clean** has compact checkboxes, all selected initially. Uncheck the service profile or any cleanup category to skip it. Resize the confirmation by dragging its edges or corners; the list scrolls in a smaller window.
+These screenshots use sample devices and files.
 
-See the [26.1.2 release notes](docs/releases/26.1.2.md) for behavior, verification, and limits.
+**Disk Cleanup** shows the selected size, categories, and per-device progress.
 
-## New in 26.1.1
+![Disk cleanup with seven sample simulators](docs/images/swiftsimslim-disk-cleanup.png)
 
-Five additional services join Full Slim: a new **Device Management** category, plus **App Clips** and **accessibility asset downloads** under Other Background Services. Individual services and categories can be kept enabled. See the [26.1.1 release notes](docs/releases/26.1.1.md).
-
-## New in 26.1
-
-Full Slim & Clean, per-app storage management, a complete disk breakdown, optional wallpaper/Siri/model cleanup, restart-free service changes, and a new simulator-and-RAM icon. Disk selection and analysis keep row heights, category order, and the toolbar layout stable. See the [release notes](docs/releases/26.1.md).
-
-### Screenshots
-
-These are captures of the running app with seven synthetic simulator entries and temporary sample files. Sizes and service states are demonstration data, not performance measurements. Main-window captures include the test banner; the app inventory capture shows only its sheet.
-
-**Disk Cleanup:** selected size, cleanup controls, stable categories, and per-device progress.
-
-![Disk Cleanup with seven test simulators](docs/images/swiftsimslim-disk-cleanup.png)
-
-**Apps & Data:** measured app bundles, Documents, other private data, and selective deletion actions.
+**Apps & Data** shows installed apps and their private storage.
 
 ![Apps and private data inventory](docs/images/swiftsimslim-apps-data.png)
 
-**Full Slim & Clean:** resizable confirmation with compact, individually selectable steps. All are selected initially.
+**Full Slim & Clean** lets you select the profile and cleanup steps.
 
 ![Full Slim and Clean confirmation](docs/images/swiftsimslim-full-cleanup.png)
 
-**Wallpaper controls:** clean generated caches or explicitly disable wallpapers.
+**Wallpaper controls** offer cache cleanup and a separate wallpaper reset.
 
 ![Wallpaper cleanup controls](docs/images/swiftsimslim-wallpaper-controls.png)
 
-**Disable Wallpapers:** separate confirmation explains the black background and which data is kept.
-
 ![Disable Wallpapers confirmation](docs/images/swiftsimslim-disable-wallpapers.png)
+
+</details>
+
+Earlier release notes cover [wallpaper controls](docs/releases/26.1.2.md), [device management services](docs/releases/26.1.1.md), and [Full Slim & Clean](docs/releases/26.1.md).
 
 ## Quick start
 
 ### Install from source
 
-You need a Mac with Xcode and its simulator tools, plus an installed iOS Simulator runtime. **Persistent slimming requires iOS 18.5 or later.** The project uses Swift 6 and an Icon Composer app icon; use Xcode capable of opening those project resources. See the [verification matrix](#safety-and-test-matrix) for the recorded environment and its limits.
+You need a Mac with Xcode and its simulator tools, plus an installed iOS Simulator runtime. **Persistent slimming requires iOS 18.5 or later.** The release was built with Xcode 27.2 and uses its JSON project format. See the [verification matrix](#safety-and-test-matrix) for the recorded environment and its limits.
 
-The published **26.1.2** release provides source archives, with no prebuilt app attached. You can [download the release source](https://github.com/Anywhere-Music-Player/SwiftSimSlim/releases/latest) or clone the current development version:
+Download the [26.2 source archive](https://github.com/Anywhere-Music-Player/SwiftSimSlim/archive/refs/tags/26.2.zip) or check out the release with Git.
 
 ```sh
-git clone https://github.com/Anywhere-Music-Player/SwiftSimSlim.git
+git clone --branch 26.2 https://github.com/Anywhere-Music-Player/SwiftSimSlim.git
 cd SwiftSimSlim
 open SwiftSimSlim.xcodeproj
 ```
 
-In Xcode, select **SwiftSimSlim → My Mac**, then press **Cmd-R** to build and launch. The 26.1.2 source release includes the features described below.
+In Xcode, select **SwiftSimSlim → My Mac**, then press **Cmd-R** to build and launch.
 
 ### Apply your first profile
 
