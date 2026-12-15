@@ -103,10 +103,21 @@ enum DiskStore {
     }
   }
   /// lstat-based traversal never follows symlink directories.
-  static func walk(_ root: URL, visit: (URL, stat) throws -> Bool) throws {
-    let data = try info(root)
+  static func walk(_ root: URL, transient: URL? = nil, visit: (URL, stat) throws -> Bool) throws {
+    let isTransient =
+      transient.map {
+        root.lastPathComponent == $0.lastPathComponent
+          && root.deletingLastPathComponent().resolvingSymlinksInPath().path
+            == $0.deletingLastPathComponent().resolvingSymlinksInPath().path
+      } ?? false
+    let data: stat
+    do {
+      data = try info(root)
+    } catch POSIXError.ENOENT where isTransient { return }
+    // CoreSimulator may recreate a clone's cleared data/tmp during either pass.
+    if isTransient && isDirectory(data) { return }
     if try visit(root, data), isDirectory(data) {
-      for child in try children(root) { try walk(child, visit: visit) }
+      for child in try children(root) { try walk(child, transient: transient, visit: visit) }
     }
   }
   static func allocatedSize(_ root: URL, excluding: Set<String> = []) throws -> Int64 {

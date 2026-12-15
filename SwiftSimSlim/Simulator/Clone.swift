@@ -49,6 +49,8 @@ struct ClonePaths: Sendable {
       throw SimulatorError("Clone and source directories overlap.")
     }
   }
+  private var temporary: URL { cloneData.appendingPathComponent("tmp") }
+
   func sanitize() throws {
     try validate()
     let lsd = cloneData.appendingPathComponent("var/db/lsd")
@@ -88,10 +90,20 @@ struct ClonePaths: Sendable {
         directories.append(group.appendingPathComponent("replicatord"))
       }
     }
-    for directory in directories { try DiskStore.clear(cloneData, target: directory) }
+    for directory in directories {
+      do {
+        try DiskStore.clear(cloneData, target: directory)
+      } catch {
+        // Only tolerate a confirmed disappearance of the transient directory.
+        var metadata = stat()
+        guard directory.path == temporary.path, lstat(directory.path, &metadata) == -1,
+          errno == ENOENT
+        else { throw error }
+      }
+    }
     let from = Data(source.udid.utf8)
     let to = Data(clone.udid.utf8)
-    try DiskStore.walk(cloneRoot) { path, info in
+    try DiskStore.walk(cloneRoot, transient: temporary) { path, info in
       if DiskStore.isRegular(info), path.pathExtension.lowercased() == "plist" {
         var data = try Data(contentsOf: path)
         var offset = data.startIndex
@@ -133,7 +145,7 @@ struct ClonePaths: Sendable {
   }
   func verify() throws {
     try validate()
-    try DiskStore.walk(cloneRoot) { path, info in
+    try DiskStore.walk(cloneRoot, transient: temporary) { path, info in
       if DiskStore.isLink(info) {
         let original = try DiskStore.fm.destinationOfSymbolicLink(atPath: path.path)
         let target = URL(fileURLWithPath: original, relativeTo: path.deletingLastPathComponent())

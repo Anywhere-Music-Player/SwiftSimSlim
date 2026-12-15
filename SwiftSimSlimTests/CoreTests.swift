@@ -419,3 +419,35 @@ actor FakeSimulator {
   let delta = ServiceCatalog.delta(current: full, desired: widgets)
   #expect(delta.enable.contains("com.apple.navd"))
 }
+
+@Test func cloneWalkToleratesOnlyTransientDirectoryLoss() throws {
+  let fixture = try Fixture()
+  defer { fixture.remove() }
+  let data = try fixture.directory("data")
+  let tmp = data.appendingPathComponent("tmp")
+  try DiskStore.walk(tmp, transient: tmp) { _, _ in
+    Issue.record("Missing entry visited")
+    return false
+  }
+  #expect(throws: POSIXError.self) {
+    try DiskStore.walk(data.appendingPathComponent("Documents"), transient: tmp) { _, _ in true }
+  }
+  let file = try fixture.file("data/Documents/keep")
+  try FileManager.default.createSymbolicLink(at: tmp, withDestinationURL: file)
+  var visited: [String] = []
+  try DiskStore.walk(data, transient: tmp) { path, info in
+    if path.lastPathComponent == "tmp" { #expect(DiskStore.isLink(info)) }
+    visited.append(path.lastPathComponent)
+    return true
+  }
+  #expect(visited == ["data", "Documents", "keep", "tmp"])
+  try FileManager.default.removeItem(at: tmp)
+  _ = try fixture.file("data/tmp/recreated")
+  _ = try fixture.file("data/Documents/tmp/durable")
+  visited.removeAll()
+  try DiskStore.walk(data, transient: tmp) { path, _ in
+    visited.append(path.lastPathComponent)
+    return true
+  }
+  #expect(visited == ["data", "Documents", "keep", "tmp", "durable"])
+}
