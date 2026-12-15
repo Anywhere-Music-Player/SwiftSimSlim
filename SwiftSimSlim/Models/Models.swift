@@ -199,6 +199,8 @@ struct BatchProgress: Identifiable, Equatable {
   let total: Int
   let action: String
   var isDiskAnalysis = false
+  var ticketIDs: Set<UUID> = []
+  var stopping = false
   var fraction: Double { total == 0 ? 0 : Double(completed) / Double(total) }
 }
 

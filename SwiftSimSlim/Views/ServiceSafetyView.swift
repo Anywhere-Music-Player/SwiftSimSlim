@@ -61,7 +61,12 @@ struct ServiceSafetyView: View {
         .help("Available only for booted simulators. Some services may still require a restart.")
         .accessibilityIdentifier("apply-without-restart")
       if loading {
-        ProgressView("Reading service state…").frame(maxWidth: .infinity)
+        HStack {
+          ProgressView("Reading service state…").frame(maxWidth: .infinity)
+          if let progress = devices.compactMap({ model.batch(for: $0) }).first {
+            StopBatchButton(progress: progress)
+          }
+        }
       }
       if let errorMessage {
         Text(errorMessage).foregroundStyle(.red).textSelection(.enabled)

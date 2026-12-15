@@ -101,6 +101,8 @@ private actor ParallelSimulator {
   var renameGates: [String: Gate] = [:]
   var bootGates: [String: Gate] = [:]
   var failedBoots: Set<String> = []
+  var shutdownGate: Gate?
+  func holdShutdown(_ gate: Gate) { shutdownGate = gate }
   var nextListGate: Gate?
   var heldLists = 0
   var failedService: (String, String)?
@@ -127,6 +129,7 @@ private actor ParallelSimulator {
     states[fixture.udid] = fixture.state
   }
   func execute(_ executable: String, _ args: [String]) async throws -> CommandResult {
+    try Task.checkCancellation()
     commands.append(args)
     var output = ""
     if args.contains("list") {
@@ -166,7 +169,11 @@ private actor ParallelSimulator {
         if failedBoots.contains(id) { throw SimulatorError("Injected boot failure") }
         states[id] = "Booted"
       }
-      if args.contains("shutdown") { states[id] = "Shutdown" }
+      if args.contains("shutdown") {
+        if let shutdownGate { await shutdownGate.wait() }
+        try Task.checkCancellation()
+        states[id] = "Shutdown"
+      }
       if args.contains("disable"), let label = args.last {
         disabled[id, default: []].insert(String(label.dropFirst(7)))
       }
@@ -418,4 +425,42 @@ private func model(_ fake: ParallelSimulator) -> AppModel {
     })
   #expect(app.commandLog.contains { $0.contains("TIMING service-commands-only") })
   #expect(app.commandLog.contains { $0.contains("TIMING profile-total") })
+}
+
+@Test @MainActor func stopBatchCancelsActiveAndQueuedWorkButLeavesOtherBatchesRunning() async throws
+{
+  let selected = [device(1), device(2), device(3)]
+  let other = device(4)
+  let fake = ParallelSimulator(selected + [other])
+  let gate = Gate()
+  let unrelated = Gate()
+  await fake.holdShutdown(gate)
+  await fake.holdRename(other.udid, gate: unrelated)
+  defer {
+    Task {
+      await gate.release()
+      await unrelated.release()
+    }
+  }
+  let app = model(fake)
+  await app.load()
+  let deletion = Task { await app.deleteSimulators(selected) }
+  #expect(await eventually { await fake.commands.filter { $0.contains("shutdown") }.count == 2 })
+  #expect(app.operations.queuedCount == 1)
+  let id = try #require(app.batch(for: selected[0])?.id)
+  let rename = Task { await app.renameSimulator(other, to: "Independent") }
+  #expect(await eventually { app.batches.count == 2 })
+  app.stopBatch(id)
+  app.stopBatch(id)
+  #expect(app.batch(for: selected[0])?.stopping == true)
+  #expect(app.batch(for: other)?.stopping == false)
+  await gate.release()
+  await deletion.value
+  #expect(app.isOperating(other))
+  #expect(app.operations.entries.count == 1)
+  #expect(await fake.commands.filter { $0.contains("shutdown") }.count == 2)
+  #expect(await fake.commands.allSatisfy { !$0.contains("delete") })
+  await unrelated.release()
+  await rename.value
+  #expect(app.operations.entries.isEmpty && app.batches.isEmpty)
 }

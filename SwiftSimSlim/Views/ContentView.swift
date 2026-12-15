@@ -288,6 +288,9 @@ struct ContentView: View {
           } else if model.isAnalyzingDisk {
             Text("· analyzing disk usage…")
               .foregroundStyle(.secondary)
+            ForEach(model.batches.filter { $0.isDiskAnalysis }) { progress in
+              StopBatchButton(progress: progress)
+            }
           } else if model.diskAnalysisCoversSelection {
             Text("· \(model.selectedDiskCleanupSizeText()) selected for cleanup")
               .foregroundStyle(.orange)
@@ -321,6 +324,7 @@ struct ContentView: View {
           HStack {
             Text(progress.action)
             Spacer()
+            StopBatchButton(progress: progress)
             Text("\(progress.completed) of \(progress.total)")
               .monospacedDigit()
           }
@@ -558,3 +562,24 @@ private struct SimulatorListHeader: View {
       .frame(width: 1500, height: 900)
   }
 #endif
+
+struct StopBatchButton: View {
+  @Environment(AppModel.self) private var model
+  let progress: BatchProgress
+
+  var body: some View {
+    Button {
+      model.stopBatch(progress.id)
+    } label: {
+      Label(progress.stopping ? "Stopping…" : "Stop", systemImage: "stop.fill")
+        .fontWeight(.bold)
+        .fixedSize()
+    }
+    .buttonStyle(.borderedProminent)
+    .controlSize(.small)
+    .tint(.red)
+    .disabled(progress.stopping || progress.completed == progress.total)
+    .help("Stop this batch, including queued simulators. Completed changes remain.")
+    .accessibilityIdentifier("stop-batch")
+  }
+}

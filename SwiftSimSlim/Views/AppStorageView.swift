@@ -28,7 +28,10 @@ struct AppStorageView: View {
       TextField("Find an app or bundle identifier", text: $search)
         .textFieldStyle(.roundedBorder)
       if busy {
-        ProgressView(model.activeOperations[device.udid] ?? "Working…")
+        HStack {
+          ProgressView(model.activeOperations[device.udid] ?? "Working…")
+          if let progress = model.batch(for: device) { StopBatchButton(progress: progress) }
+        }
       }
       if let error = model.appStorageErrors[device.udid] {
         Text(error).foregroundStyle(.red).font(.callout).textSelection(.enabled)

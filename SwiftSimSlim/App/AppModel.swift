@@ -19,6 +19,22 @@ final class AppModel {
   var activeOperations: [String: String] { operations.entries.mapValues(\.stage) }
   var operationStarted: [String: Date] { operations.entries.compactMapValues(\.started) }
   private(set) var batches: [BatchProgress] = []
+  @ObservationIgnored private var batchTasks: [UUID: Task<Int, Never>] = [:]
+
+  func batch(for device: SimulatorDevice) -> BatchProgress? {
+    guard let id = operations.entries[device.udid]?.ticket.id else { return nil }
+    return batches.first { $0.ticketIDs.contains(id) }
+  }
+
+  func stopBatch(_ id: UUID) {
+    guard let index = batches.firstIndex(where: { $0.id == id }),
+      !batches[index].stopping, batches[index].completed < batches[index].total,
+      let task = batchTasks[id]
+    else { return }
+    batches[index].stopping = true
+    record(.info, "Stopping " + batches[index].action + " Completed changes will remain.")
+    task.cancel()
+  }
   @ObservationIgnored private var operationRevision = 0
   @ObservationIgnored private var refreshRequested = false
   @ObservationIgnored private let defaults: UserDefaults
@@ -686,17 +702,28 @@ final class AppModel {
     }
     operationRevision += 1
     let batch = BatchProgress(
-      total: tickets.count, action: action.title, isDiskAnalysis: action == .analyze)
+      total: tickets.count, action: action.title, isDiskAnalysis: action == .analyze,
+      ticketIDs: Set(tickets.map(\.id)))
     batches.append(batch)
-    var failures = 0
-    await withTaskGroup(of: Bool.self) { group in
-      for ticket in tickets {
-        group.addTask { await self.perform(ticket, batchID: batch.id) }
-      }
-      for await success in group {
-        if !success { failures += 1 }
+    let task = Task {
+      await withTaskGroup(of: Bool.self) { group in
+        for ticket in tickets {
+          group.addTask { await self.perform(ticket, batchID: batch.id) }
+        }
+        var failures = 0
+        for await success in group {
+          if !success { failures += 1 }
+        }
+        return failures
       }
     }
+    batchTasks[batch.id] = task
+    let failures = await withTaskCancellationHandler {
+      await task.value
+    } onCancel: {
+      task.cancel()
+    }
+    batchTasks.removeValue(forKey: batch.id)
     batches.removeAll { $0.id == batch.id }
     if tickets.count > 1 {
       record(
@@ -882,7 +909,12 @@ final class AppModel {
     if let index = batches.firstIndex(where: { $0.id == batchID }) { batches[index].completed += 1 }
     // Release the permit before refreshing; each batch retains independent progress.
     if ticket.action != .analyze && ticket.action != .measure && ticket.action != .inspectApps {
-      await refresh()
+      if !succeeded {
+        diskCleanupPlans.removeValue(forKey: device.udid)
+        diskCleanupResults.removeValue(forKey: device.udid)
+      }
+      // Reconcile partial changes even when the operation itself was stopped.
+      await Task { await refresh() }.value
     }
     return succeeded
   }

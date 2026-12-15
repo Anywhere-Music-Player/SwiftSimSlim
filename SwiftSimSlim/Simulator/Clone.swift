@@ -202,7 +202,11 @@ extension SwiftSimSlimBackend {
         ServiceCatalog.compatibility)
       try await stop(source)
       stage("Cloning simulator…", source)
-      let output = try await simctl(source, ["clone", udid, name], timeout: 600)
+      // Collect the UUID even if Stop arrives during creation, so recovery can delete the clone.
+      try Task.checkCancellation()
+      let output = try await Task.detached {
+        try await simctl(source, ["clone", udid, name], timeout: 600)
+      }.value
       guard UUID(uuidString: output.text) != nil else {
         throw SimulatorError("simctl returned an invalid clone UUID.")
       }
@@ -210,6 +214,7 @@ extension SwiftSimSlimBackend {
       created = RawDevice(
         udid: output.text, name: name, state: "Shutdown", isAvailable: true, dataPath: nil,
         set: source.set, osVersion: source.osVersion)
+      try Task.checkCancellation()
       let clone = try await find(output.text, set: source.set)
       created = clone
       let paths = ClonePaths(
@@ -222,6 +227,7 @@ extension SwiftSimSlimBackend {
       try await auditClone(paths)
       try await stop(clone)
       try await Task.detached { try paths.verify() }.value
+      try Task.checkCancellation()
       ready = true
     } catch { failure = error }
     // Recovery runs independently of cancellation so neither an unsafe clone

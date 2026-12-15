@@ -104,6 +104,7 @@ enum DiskStore {
   }
   /// lstat-based traversal never follows symlink directories.
   static func walk(_ root: URL, transient: URL? = nil, visit: (URL, stat) throws -> Bool) throws {
+    try Task.checkCancellation()
     let isTransient =
       transient.map {
         root.lastPathComponent == $0.lastPathComponent
@@ -302,6 +303,7 @@ enum DiskStore {
     }
     try requireDirectory(target)
     for child in try children(target) {
+      try Task.checkCancellation()
       // Recheck the parent before each removal; do not follow a child symlink.
       try requireDirectory(target)
       try requireDescendant(root, target)
@@ -444,26 +446,34 @@ extension SwiftSimSlimBackend {
     let device = try await find(udid)
     let root = try DiskStore.dataDirectory(device)
     // Always wait for full shutdown before touching files, including transient states.
-    try await stop(device)
-    stage("Cleaning selected disk categories…", device)
+    try Task.checkCancellation()
+    try await Task.detached { try await stop(device) }.value
     var failure: Error?
     var before: Int64 = 0
     var after: Int64 = 0
     do {
-      (before, after) = try await Task.detached(priority: .utility) {
+      try Task.checkCancellation()
+      stage("Cleaning selected disk categories…", device)
+      let cleanup = Task.detached(priority: .utility) {
         let plan = try DiskStore.plan(udid: udid, root: root)
         let before = ids.reduce(Int64(0)) { $0 + plan.bytes(for: $1) }
         for id in ids {
           for target in try DiskStore.targets(root, category: id) {
+            try Task.checkCancellation()
             try DiskStore.clear(root, target: target)
           }
         }
         let updated = try DiskStore.plan(udid: udid, root: root)
         return (before, ids.reduce(Int64(0)) { $0 + updated.bytes(for: $1) })
-      }.value
+      }
+      (before, after) = try await withTaskCancellationHandler {
+        try await cleanup.value
+      } onCancel: {
+        cleanup.cancel()
+      }
     } catch { failure = error }
     if device.isBooted && preserveBootState {
-      do { try await bootAndWait(device) } catch {
+      do { try await Task.detached { try await bootAndWait(device) }.value } catch {
         throw SimulatorError(
           "\(failure?.localizedDescription ?? "Cleanup finished.")\nCould not restore boot state: \(error.localizedDescription)"
         )
