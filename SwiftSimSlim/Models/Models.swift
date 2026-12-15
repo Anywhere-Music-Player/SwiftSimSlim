@@ -59,6 +59,8 @@ struct SimulatorMeasurement: Sendable, Decodable, Equatable {
   var residentBytes: Int64? = nil
   var compressedOrSwappedBytes: Int64? = nil
   var sharedCacheUnshared: Bool? = nil
+  var runtimeCache: RuntimeCacheStatus? = nil
+  var hasCacheWarning: Bool { runtimeCache == .missing || sharedCacheUnshared == true }
 
   var residentText: String {
     residentBytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .memory) } ?? "N/A"

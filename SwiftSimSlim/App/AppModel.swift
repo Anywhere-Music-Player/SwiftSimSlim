@@ -28,6 +28,7 @@ final class AppModel {
   private(set) var servicePlans: [String: ServiceChangePlan] = [:]
   private(set) var serviceBackups: [String: ServiceStateBackup] = [:]
   @ObservationIgnored private let backupStore: ServiceBackupStore
+  private(set) var rebuildingCache = false
   private(set) var isRefreshing = false
   private(set) var lastUpdated: Date?
   var selectedUDIDs: Set<String> = []
@@ -405,6 +406,30 @@ final class AppModel {
         recordFailure("Refresh failed: \(error.localizedDescription)", present: true)
       }
     } while refreshRequested && !Task.isCancelled
+  }
+
+  func rebuildSharedCache(for device: SimulatorDevice) async {
+    guard let backend, !rebuildingCache, !isOperating(device),
+      let set = device.deviceSet
+    else { return }
+    rebuildingCache = true
+    defer { rebuildingCache = false }
+    record(.info, "Checking shared cache for iOS \(device.osVersion)…")
+    do {
+      let raw = try await backend.find(device.udid, set: set)
+      guard raw.osVersion == device.osVersion else {
+        throw SimulatorError("Runtime changed. Refresh the simulator list.")
+      }
+      record(.info, "Requesting shared cache for iOS \(device.osVersion)…")
+      try await RuntimeCache(runner: backend.runner).rebuild(raw.runtimeID, udid: raw.udid)
+      record(
+        .success,
+        "CoreSimulator accepted the cache request. Refresh RAM to check progress. Once available, restart running iOS \(device.osVersion) simulators to use it."
+      )
+    } catch {
+      recordFailure("Shared cache update failed. " + error.localizedDescription, present: true)
+    }
+    await refresh()
   }
 
   func slimState(for device: SimulatorDevice) -> ServiceSlimState {

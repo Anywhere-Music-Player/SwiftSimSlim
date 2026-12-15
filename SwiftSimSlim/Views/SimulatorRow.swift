@@ -161,6 +161,7 @@ private struct MemoryDetailsButton: View {
   let device: SimulatorDevice
   let reviewServices: () -> Void
   @State private var showsDetails = false
+  @State private var confirmRebuild = false
 
   var body: some View {
     Button {
@@ -169,7 +170,7 @@ private struct MemoryDetailsButton: View {
       HStack(spacing: 3) {
         Text(measurement.residentText)
           .font(.subheadline.monospacedDigit())
-        if measurement.sharedCacheUnshared == true {
+        if measurement.hasCacheWarning {
           Image(systemName: "exclamationmark.triangle.fill")
             .foregroundStyle(.orange)
         }
@@ -179,7 +180,7 @@ private struct MemoryDetailsButton: View {
     }
     .buttonStyle(.plain)
     .accessibilityLabel(
-      measurement.sharedCacheUnshared == true
+      measurement.hasCacheWarning
         ? "Resident RAM, \(measurement.residentText), system library warning"
         : "Resident RAM, \(measurement.residentText)"
     )
@@ -193,7 +194,35 @@ private struct MemoryDetailsButton: View {
         Text(
           "Resident RAM counts shared pages once across these \(measurement.processes) processes. Some pages may also be shared with other simulators. Compressed or swapped is the original size of those pages. Process footprint includes compressed pages."
         ).font(.caption).foregroundStyle(.secondary)
-        if measurement.sharedCacheUnshared == true {
+        Divider()
+        LabeledContent("Shared cache", value: (measurement.runtimeCache ?? .unknown).rawValue)
+        if measurement.runtimeCache == .missing {
+          Text(
+            "Without the shared cache, processes may load separate copies of system libraries and use more RAM."
+          )
+        }
+        Button(model.rebuildingCache ? "Requesting shared cache…" : "Rebuild Shared Cache") {
+          confirmRebuild = true
+        }
+        .disabled(
+          measurement.runtimeCache != .missing || model.rebuildingCache || model.isOperating(device)
+        )
+        .alert("Rebuild shared cache for iOS \(device.osVersion)?", isPresented: $confirmRebuild) {
+          Button("Cancel", role: .cancel) {}
+          Button("Rebuild Shared Cache") {
+            showsDetails = false
+            Task { await model.rebuildSharedCache(for: device) }
+          }
+        } message: {
+          Text(
+            "CoreSimulator will build the missing cache on this Mac for all simulators using this runtime. This uses disk space and may take several minutes. Apps and data are preserved. Restart running simulators yourself once the cache is ready."
+          )
+        }
+        if measurement.runtimeCache != .missing {
+          Text("Rebuilding is available only when the cache is confirmed missing.")
+            .font(.caption).foregroundStyle(.secondary)
+        }
+        if measurement.sharedCacheUnshared == true && measurement.runtimeCache != .missing {
           Divider()
           Text("System libraries may be using extra RAM").font(.headline)
           Text(

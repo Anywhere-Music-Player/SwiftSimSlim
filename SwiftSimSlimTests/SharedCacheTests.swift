@@ -72,3 +72,46 @@ import Testing
     SimulatorMeasurement.self, from: Data(#"{"processes":2,"bytes":135}"#.utf8))
   #expect(legacy.residentText == "N/A" && legacy.compressedOrSwappedText == "N/A")
 }
+
+@Test func runtimeCacheRequiresPositiveEvidenceAndTargetsOneRuntime() async throws {
+  let fixture = try Fixture()
+  defer { fixture.remove() }
+  let base = try fixture.directory("host")
+  let root = try fixture.directory("runtime")
+  let id = "com.apple.CoreSimulator.SimRuntime.iOS-27-3"
+  let json = """
+    {"runtimes":[{"identifier":"\(id)","isAvailable":true,"runtimeRoot":"\(root.path)","buildversion":"24C64"}]}
+    """
+  actor Updates {
+    var calls: [[String]] = []
+    func add(_ args: [String]) { calls.append(args) }
+  }
+  let updates = Updates()
+  let runner = CommandRunner(executor: { path, args in
+    let text: String
+    if path == "/usr/bin/sw_vers" {
+      text = "26C62\n"
+    } else if args == ["simctl", "list", "runtimes", "-j"] {
+      text = json
+    } else {
+      #expect(path == "/usr/bin/xcrun")
+      await updates.add(args)
+      text = ""
+    }
+    return .init(data: Data(text.utf8), errorData: Data(), status: 0)
+  })
+  let cache = RuntimeCache(runner: runner, bases: [base])
+  let udid = UUID().uuidString
+  #expect(try await cache.inspect([id])[id] == .unknown)
+  await #expect(throws: SimulatorError.self) { try await cache.rebuild(id, udid: udid) }
+  _ = try fixture.directory("host/26C62")
+  #expect(try await cache.inspect([id])[id] == .missing)
+  try await cache.rebuild(id, udid: udid)
+  _ = try fixture.file("host/26C62/\(id).24C64/dyld_sim_shared_cache_arm64")
+  #expect(try await cache.inspect([id])[id] == .local)
+  _ = try fixture.file("runtime/System/Library/Caches/com.apple.dyld/dyld_sim_shared_cache_arm64")
+  #expect(try await cache.inspect([id])[id] == .bundled)
+  await #expect(throws: SimulatorError.self) { try await cache.rebuild(id, udid: udid) }
+  await #expect(throws: SimulatorError.self) { try await cache.rebuild("--all", udid: udid) }
+  #expect(await updates.calls == [["simctl", "runtime", "dyld_shared_cache", "update", id]])
+}

@@ -15,6 +15,8 @@ extension SwiftSimSlimBackend {
     guard !devices.isEmpty else { return ([:], [:]) }
     var values: [String: SimulatorMeasurement] = [:]
     var errors: [String: String] = [:]
+    let ids = Set(devices.map(\.runtimeID).filter { !$0.isEmpty })
+    async let cacheStates = try? RuntimeCache(runner: runner).inspect(ids)
     for device in devices {
       do {
         let output = try await runner.run(
@@ -31,6 +33,9 @@ extension SwiftSimSlimBackend {
         }
         values[device.udid] = measurement
       } catch { errors[device.udid] = error.localizedDescription }
+    }
+    if let states = await cacheStates {
+      for device in devices { values[device.udid]?.runtimeCache = states[device.runtimeID] }
     }
     return (values, errors)
   }
