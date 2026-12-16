@@ -5,6 +5,7 @@ struct FullSlimCleanupSheet: View {
   @Environment(\.dismiss) private var dismiss
   @State private var reopen = true
   @State private var applyFullSlim = true
+  @State private var stopIdle = true
   @State private var categories = Set(DiskStore.categories.filter(\.canClean).map(\.id))
   let devices: [SimulatorDevice]
 
@@ -36,10 +37,16 @@ struct FullSlimCleanupSheet: View {
           )
           .accessibilityIdentifier("full-slim-services")
           if applyFullSlim {
-            Text(
-              "While SwiftSimSlim is open, it checks for disabled services still running after 30 seconds of inactivity. Turn this off under Service Profile › Stop Idle Services."
-            )
-            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 4) {
+              Toggle("Stop Idle Services", isOn: $stopIdle)
+                .accessibilityIdentifier("full-slim-idle")
+              Text(
+                "While SwiftSimSlim is open, stop disabled services that appear idle for 30 seconds."
+              )
+              .font(.caption).foregroundStyle(.secondary).fixedSize(
+                horizontal: false, vertical: true)
+            }
+            .padding(.leading, 18)
           }
           ForEach(DiskStore.categories.filter(\.canClean)) { category in
             Toggle(
@@ -86,11 +93,13 @@ struct FullSlimCleanupSheet: View {
         Button("Full Slim & Clean", role: .destructive) {
           let restoreBoot = reopen
           let slim = applyFullSlim
+          let monitor = stopIdle
           let selected = categories
           dismiss()
           Task {
             await model.fullSlimAndClean(
-              devices, preserveBootState: restoreBoot, applyFullSlim: slim, categories: selected)
+              devices, preserveBootState: restoreBoot, applyFullSlim: slim, categories: selected,
+              stopIdle: monitor)
           }
         }
         .buttonStyle(.borderedProminent)
@@ -99,6 +108,7 @@ struct FullSlimCleanupSheet: View {
         .disabled((!applyFullSlim && categories.isEmpty) || !model.operations.canReserve(devices))
       }
     }
+    .onAppear { stopIdle = devices.allSatisfy { model.prefersIdleMonitoring($0) } }
     .padding(24)
     .frame(
       minWidth: 480, idealWidth: 620, maxWidth: .infinity,

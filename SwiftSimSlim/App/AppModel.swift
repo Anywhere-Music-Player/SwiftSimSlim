@@ -62,6 +62,8 @@ final class AppModel {
   private var diskSizeTask: Task<Void, Never>?
   private var diskReloadRequested = false
   private static let idleKey = "fullSlimIdleDevices"
+  private static let idleOptOutKey = "fullSlimIdleOptOut"
+  private var idleOptOut: [String: String] = [:]
   private(set) var idleDevices: [String: String] = [:]
   @ObservationIgnored private var idleTasks: [String: Task<Void, Never>] = [:]
 
@@ -70,8 +72,15 @@ final class AppModel {
     return idleDevices[device.udid] == set
   }
 
+  func prefersIdleMonitoring(_ device: SimulatorDevice) -> Bool {
+    guard let set = device.deviceSet else { return false }
+    return idleOptOut[device.udid] != set
+  }
+
   func setIdleMonitoring(_ enabled: Bool, for device: SimulatorDevice) {
     guard let set = device.deviceSet else { return }
+    idleOptOut[device.udid] = enabled ? nil : set
+    defaults.set(idleOptOut, forKey: Self.idleOptOutKey)
     idleDevices[device.udid] = enabled ? set : nil
     defaults.set(idleDevices, forKey: Self.idleKey)
     reconcileIdleMonitoring()
@@ -134,6 +143,7 @@ final class AppModel {
     }
   ) {
     self.defaults = defaults
+    idleOptOut = defaults.dictionary(forKey: Self.idleOptOutKey) as? [String: String] ?? [:]
     idleDevices = defaults.dictionary(forKey: Self.idleKey) as? [String: String] ?? [:]
     self.backupStore = backupStore
     self.automaticallyMeasureDisk = automaticallyMeasureDisk
@@ -667,11 +677,12 @@ final class AppModel {
 
   func fullSlimAndClean(
     _ devices: [SimulatorDevice], preserveBootState: Bool, applyFullSlim: Bool,
-    categories: Set<String>
+    categories: Set<String>, stopIdle: Bool
   ) async {
     await run(
       .fullSlimAndClean(
-        applyFullSlim: applyFullSlim, categories: categories, preserveBootState: preserveBootState),
+        applyFullSlim: applyFullSlim, categories: categories, preserveBootState: preserveBootState,
+        stopIdle: stopIdle),
       on: devices)
   }
 
@@ -877,7 +888,7 @@ final class AppModel {
         diskCleanupResults[device.udid] = result
         removeCachedDisabled(for: device.udid)
         record(.success, "\(device.name): wallpapers disabled; removed \(result.reclaimedText)")
-      case .fullSlimAndClean(let applyFullSlim, let categories, let preserve):
+      case .fullSlimAndClean(let applyFullSlim, let categories, let preserve, _):
         let store = backupStore
         let result = try await backend.fullSlimAndClean(
           udid: device.udid, preserveBootState: preserve,
@@ -954,8 +965,15 @@ final class AppModel {
         record(.success, "\(device.name): \(ticket.action.title) Done")
       }
       switch ticket.action {
-      case .fullSlimAndClean(true, _, _): setIdleMonitoring(true, for: device)
-      case .restore, .restoreSaved, .erase, .delete, .slim: setIdleMonitoring(false, for: device)
+      case .fullSlimAndClean(true, _, _, let stopIdle): setIdleMonitoring(stopIdle, for: device)
+      case .slim(let profile) where profile.disabledCount == ServiceCatalog.slimmable.count: break
+      case .restore, .restoreSaved, .erase, .delete, .slim:
+        idleDevices.removeValue(forKey: device.udid)
+        defaults.set(idleDevices, forKey: Self.idleKey)
+        if ticket.action == .erase || ticket.action == .delete {
+          idleOptOut.removeValue(forKey: device.udid)
+          defaults.set(idleOptOut, forKey: Self.idleOptOutKey)
+        }
       default: break
       }
       succeeded = true

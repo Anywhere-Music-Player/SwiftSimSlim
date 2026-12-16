@@ -88,3 +88,28 @@ private let idleDescription = """
   #expect(try await backend.stopIdleJob(idleJob, device: device))
   #expect(await host.stopped)
 }
+
+@Test @MainActor func idleMonitoringPersistsPerDeviceAndSet() throws {
+  let suite = "IdleTests-" + UUID().uuidString
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  defer { defaults.removePersistentDomain(forName: suite) }
+  let app = AppModel(deviceSets: [], defaults: defaults)
+  let device = SimulatorDevice(
+    udid: UUID().uuidString, name: "Test", state: "Shutdown",
+    osVersion: "27.3", managedDisabled: nil, managedTotal: ServiceCatalog.slimmable.count,
+    statusError: nil, memory: nil, memoryError: nil, deviceSet: "")
+  var other = device
+  other.deviceSet = "testing"
+  #expect(!app.monitorsIdleServices(device))
+  #expect(app.prefersIdleMonitoring(device))
+  app.setIdleMonitoring(true, for: device)
+  #expect(app.monitorsIdleServices(device))
+  #expect(!app.monitorsIdleServices(other))
+  let reopened = AppModel(deviceSets: [], defaults: defaults)
+  #expect(reopened.monitorsIdleServices(device))
+  reopened.setIdleMonitoring(false, for: device)
+  let off = AppModel(deviceSets: [], defaults: defaults)
+  #expect(!off.monitorsIdleServices(device))
+  #expect(!off.prefersIdleMonitoring(device))
+  #expect(off.prefersIdleMonitoring(other))
+}

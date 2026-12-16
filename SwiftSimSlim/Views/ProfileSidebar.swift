@@ -122,6 +122,30 @@ struct ProfileSidebar: View {
   private var memoryContent: some View {
     VStack(alignment: .leading, spacing: 15) {
       stateLegend
+      let devices = model.selectedDevices
+      let enabled = devices.filter { model.monitorsIdleServices($0) }.count
+      VStack(alignment: .leading, spacing: 4) {
+        Toggle(
+          "Stop Idle Services",
+          isOn: Binding(
+            get: { !devices.isEmpty && enabled == devices.count },
+            set: { value in
+              for device in devices { model.setIdleMonitoring(value, for: device) }
+            })
+        )
+        .toggleStyle(.checkbox)
+        .fontWeight(.semibold)
+        .disabled(
+          devices.isEmpty || devices.contains { model.isOperating($0) || $0.deviceSet == nil }
+        )
+        .accessibilityIdentifier("stop-idle-services")
+        Text(
+          devices.isEmpty
+            ? "Select simulators to manage idle checks."
+            : "Enabled on \(enabled) of \(devices.count) selected. Checks run only with Full Slim while SwiftSimSlim is open."
+        )
+        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      }
       if !model.activeOperations.isEmpty {
         Text(
           "Profile changes apply to new operations. Running and queued operations keep their original settings."
