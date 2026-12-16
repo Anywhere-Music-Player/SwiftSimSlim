@@ -31,10 +31,16 @@ struct FullSlimCleanupSheet: View {
           }
           Divider()
           Toggle(
-            "Full Slim — disable \(ServiceCatalog.slimmable.count) optional services",
+            "Full Slim · disable \(ServiceCatalog.slimmable.count) optional services",
             isOn: $applyFullSlim
           )
           .accessibilityIdentifier("full-slim-services")
+          if applyFullSlim {
+            Text(
+              "While SwiftSimSlim is open, it checks for disabled services still running after 30 seconds of inactivity. Turn this off under Service Profile › Stop Idle Services."
+            )
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          }
           ForEach(DiskStore.categories.filter(\.canClean)) { category in
             Toggle(
               category.name,

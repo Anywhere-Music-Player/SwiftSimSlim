@@ -61,6 +61,68 @@ final class AppModel {
   private var lastKnownDisabled: [String: Int]
   private var diskSizeTask: Task<Void, Never>?
   private var diskReloadRequested = false
+  private static let idleKey = "fullSlimIdleDevices"
+  private(set) var idleDevices: [String: String] = [:]
+  @ObservationIgnored private var idleTasks: [String: Task<Void, Never>] = [:]
+
+  func monitorsIdleServices(_ device: SimulatorDevice) -> Bool {
+    guard let set = device.deviceSet else { return false }
+    return idleDevices[device.udid] == set
+  }
+
+  func setIdleMonitoring(_ enabled: Bool, for device: SimulatorDevice) {
+    guard let set = device.deviceSet else { return }
+    idleDevices[device.udid] = enabled ? set : nil
+    defaults.set(idleDevices, forKey: Self.idleKey)
+    reconcileIdleMonitoring()
+  }
+
+  private func reconcileIdleMonitoring() {
+    guard let backend else { return }
+    let eligible = devices.filter {
+      monitorsIdleServices($0) && $0.isBooted && !isOperating($0)
+        && $0.managedDisabled == ServiceCatalog.slimmable.count
+    }
+    let ids = Set(eligible.map(\.udid))
+    for id in Array(idleTasks.keys) where !ids.contains(id) {
+      idleTasks.removeValue(forKey: id)?.cancel()
+    }
+    for device in eligible where idleTasks[device.udid] == nil {
+      guard let set = device.deviceSet else { continue }
+      idleTasks[device.udid] = Task { [weak self] in
+        var tracker = IdleServices()
+        var reportedFailure = false
+        while !Task.isCancelled && self != nil {
+          do {
+            try await Task.sleep(for: .seconds(15))
+            let current = try await backend.find(device.udid, set: set)
+            guard current.isBooted, current.osVersion == device.osVersion else {
+              tracker = IdleServices()
+              continue
+            }
+            let idle = try await backend.idleJobs(for: current)
+            for job in tracker.observe(idle, at: .now) {
+              try Task.checkCancellation()
+              guard self?.isOperating(device) == false else { break }
+              if try await backend.stopIdleJob(job, device: current) {
+                self?.record(.info, "\(device.name): stopped idle service \(job.label)")
+              }
+            }
+            reportedFailure = false
+          } catch {
+            if Task.isCancelled { return }
+            tracker = IdleServices()
+            if !reportedFailure {
+              self?.record(
+                .info, "\(device.name): idle check skipped. \(error.localizedDescription)")
+              reportedFailure = true
+            }
+          }
+        }
+      }
+    }
+  }
+
   private static let stateCacheKey = "lastKnownManagedDisabled"
 
   init(
@@ -72,6 +134,7 @@ final class AppModel {
     }
   ) {
     self.defaults = defaults
+    idleDevices = defaults.dictionary(forKey: Self.idleKey) as? [String: String] ?? [:]
     self.backupStore = backupStore
     self.automaticallyMeasureDisk = automaticallyMeasureDisk
     lastKnownDisabled =
@@ -402,6 +465,7 @@ final class AppModel {
         let received = Set(merged.map(\.udid))
         merged += devices.filter { isOperating($0) && !received.contains($0.udid) }
         devices = merged
+        reconcileIdleMonitoring()
         let available = Set(devices.map(\.udid))
         selectedUDIDs.formIntersection(available)
         diskCleanupPlans = diskCleanupPlans.filter { available.contains($0.key) }
@@ -745,6 +809,10 @@ final class AppModel {
         ), ticket: ticket)
     }
     do {
+      if let monitor = idleTasks.removeValue(forKey: device.udid) {
+        monitor.cancel()
+        await monitor.value
+      }
       try await operations.acquire(ticket)
       guard let base = backend else { throw SimulatorError("Backend unavailable.") }
       var runner = base.runner
@@ -885,6 +953,11 @@ final class AppModel {
       } else {
         record(.success, "\(device.name): \(ticket.action.title) Done")
       }
+      switch ticket.action {
+      case .fullSlimAndClean(true, _, _): setIdleMonitoring(true, for: device)
+      case .restore, .restoreSaved, .erase, .delete, .slim: setIdleMonitoring(false, for: device)
+      default: break
+      }
       succeeded = true
     } catch is CancellationError {
       if case .manageApp = ticket.action {
@@ -905,6 +978,7 @@ final class AppModel {
         "\(device.name): \(ticket.action.title) \(error.localizedDescription)", present: false)
     }
     operations.finish(ticket)
+    reconcileIdleMonitoring()
     operationRevision += 1
     if let index = batches.firstIndex(where: { $0.id == batchID }) { batches[index].completed += 1 }
     // Release the permit before refreshing; each batch retains independent progress.

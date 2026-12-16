@@ -227,6 +227,10 @@ Analysis runs off the main actor and reports progress in the disk-size column. C
 
 Click **Full Slim & Clean** in the toolbar to open its confirmation directly, or use the same action in the **Simulator** menu. The resizable confirmation starts with Full Slim and every supported cleanup category checked, including optional speech/model downloads and learned system history. Uncheck any step to skip it. If Full Slim is selected, the app saves the original service state and applies and verifies the profile before cleaning the selected categories. A backup or profile failure stops before cleanup. Previously booted devices can be reopened afterward.
 
+**Stop Idle Services** turns on for each simulator after a successful Full Slim step. For an existing fully slimmed simulator, use its **Service Profile** menu to turn monitoring on or off. SwiftSimSlim remembers this setting per device and checks only while the app is running. Applying another service profile turns monitoring off.
+
+Inspired by [simslim’s idle timeout](https://github.com/MobAI-App/simslim/pull/85), SwiftSimSlim keeps the full disabled profile in place. It samples launchd every 15 seconds and requests a stop only for a disabled, allowlisted service with the same PID and zero active references over at least 30 seconds. It skips checks while a third-party UIKit app is detected. Sampling can miss activity between checks. No services are re-enabled on demand, and no additional simulator libraries are installed.
+
 Apps, Documents, photos, and app settings are preserved. This is not an Erase, does not promise zero RAM use, and cannot prevent all future downloads. The required compatibility services remain enabled. If you need selective cleanup, use **Clean Disk…** instead.
 
 ## Inspect apps and selectively delete private data

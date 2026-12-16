@@ -292,6 +292,17 @@ struct SimulatorActions: View {
       Button("Preview Service Changes…") {
         managementSheet = .servicePreview([device], unslim: false)
       }
+      if model.monitorsIdleServices(device)
+        || device.managedDisabled == ServiceCatalog.slimmable.count
+      {
+        Toggle(
+          "Stop Idle Services",
+          isOn: Binding(
+            get: { model.monitorsIdleServices(device) },
+            set: { model.setIdleMonitoring($0, for: device) })
+        )
+        .help("While SwiftSimSlim runs, stop disabled services that appear idle for 30 seconds.")
+      }
       SavedStateActions(device: device)
     }
     .disabled(model.isOperating(device))
