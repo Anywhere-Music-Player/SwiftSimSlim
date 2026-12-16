@@ -4,6 +4,7 @@ import SwiftUI
 struct ContentView: View {
   @Environment(AppModel.self) private var model
   @AppStorage("simulatorLayout") private var layout = SimulatorLayout.table
+  @AppStorage("gridPreviewSize") private var gridSize = GridPreviewSize.standard
   @AppStorage("tableScreenPreviews") private var tablePreviews = false
   @State private var previews = ScreenPreviews()
   @Environment(\.scenePhase) private var scenePhase
@@ -305,15 +306,28 @@ struct ContentView: View {
           Toggle("Show Previews", isOn: $tablePreviews)
             .toggleStyle(.checkbox)
             .fixedSize()
+        } else {
+          Picker("Grid preview size", selection: $gridSize) {
+            ForEach(GridPreviewSize.allCases, id: \.self) { size in
+              Text(size.rawValue).tag(size)
+            }
+          }
+          .pickerStyle(.segmented)
+          .labelsHidden()
+          .frame(width: 84)
+          .help("Grid preview size")
         }
         Picker("Simulator layout", selection: $layout) {
           ForEach(SimulatorLayout.allCases, id: \.self) { option in
-            Text(option.rawValue).tag(option)
+            Image(systemName: option == .table ? "list.bullet" : "square.grid.2x2")
+              .accessibilityLabel(option.rawValue)
+              .help(option.rawValue)
+              .tag(option)
           }
         }
         .pickerStyle(.segmented)
         .labelsHidden()
-        .fixedSize()
+        .frame(width: 84)
       }
       .controlSize(.regular)
 
@@ -353,11 +367,13 @@ struct ContentView: View {
               : "Try a different name, UDID, or iOS version."))
       } else if layout == .grid {
         ScrollView {
-          LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 12)], spacing: 12) {
+          LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: gridSize.minimumWidth), spacing: 12)], spacing: 12
+          ) {
             ForEach(filteredDevices) { device in
               SimulatorCard(
                 device: device, diskCleanupCategories: selectedCleanableDiskCategories,
-                managementSheet: $managementSheet)
+                managementSheet: $managementSheet, size: gridSize)
             }
           }
           .padding(12)

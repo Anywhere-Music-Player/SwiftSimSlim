@@ -4,9 +4,12 @@ import ImageIO
 struct SimulatorScreen: Hashable, Comparable, Sendable {
   let udid: String
   let deviceSet: String
+  var large = false
 
   static func < (lhs: Self, rhs: Self) -> Bool {
-    (lhs.deviceSet, lhs.udid) < (rhs.deviceSet, rhs.udid)
+    if lhs.deviceSet != rhs.deviceSet { return lhs.deviceSet < rhs.deviceSet }
+    if lhs.udid != rhs.udid { return lhs.udid < rhs.udid }
+    return !lhs.large && rhs.large
   }
 }
 
@@ -52,7 +55,7 @@ extension SwiftSimSlimBackend {
           kCGImageSourceCreateThumbnailFromImageAlways: true,
           kCGImageSourceCreateThumbnailWithTransform: true,
           kCGImageSourceShouldCacheImmediately: true,
-          kCGImageSourceThumbnailMaxPixelSize: 540,
+          kCGImageSourceThumbnailMaxPixelSize: screen.large ? 736 : 540,
         ] as CFDictionary)
     else { throw SimulatorError("Could not read the simulator screen.") }
     return image

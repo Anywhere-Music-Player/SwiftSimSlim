@@ -5,6 +5,14 @@ enum SimulatorLayout: String, CaseIterable {
   case grid = "Grid"
 }
 
+enum GridPreviewSize: String, CaseIterable {
+  case standard = "1×"
+  case large = "2×"
+
+  var minimumWidth: CGFloat { self == .large ? 276 : 180 }
+  var height: CGFloat { self == .large ? 368 : 184 }
+}
+
 struct SimulatorColumns {
   let selection: CGFloat = 26
   let simulator: CGFloat
@@ -43,10 +51,11 @@ struct ScreenThumbnail: View {
   @Environment(ScreenPreviews.self) private var previews
   let device: SimulatorDevice
   var compact = false
+  var large = false
 
   private var screen: SimulatorScreen? {
     guard device.isBooted, let set = device.deviceSet else { return nil }
-    return SimulatorScreen(udid: device.udid, deviceSet: set)
+    return SimulatorScreen(udid: device.udid, deviceSet: set, large: large)
   }
 
   var body: some View {
@@ -83,14 +92,15 @@ struct SimulatorCard: View {
   let device: SimulatorDevice
   let diskCleanupCategories: [DiskCleanupCategory]
   @Binding var managementSheet: SimulatorManagementSheet?
+  let size: GridPreviewSize
 
   var body: some View {
     Button {
       model.toggleSelection(device.udid)
     } label: {
       VStack(alignment: .leading, spacing: 7) {
-        ScreenThumbnail(device: device)
-          .frame(height: 184)
+        ScreenThumbnail(device: device, large: size == .large)
+          .frame(height: size.height)
         HStack {
           Text(device.name).font(.headline).lineLimit(1).help(device.name)
           Spacer()
