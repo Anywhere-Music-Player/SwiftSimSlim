@@ -10,9 +10,11 @@ enum ServiceCatalog {
         "Home and Lock Screen widgets, wallpaper posters, and Live Activities stop updating.",
       approxMemoryMB: 675,
       labels: [
-        "com.apple.PosterBoard", "com.apple.chronod", "com.apple.liveactivitiesd", "com.apple.navd",
+        "com.apple.linkd", "com.apple.PosterBoard", "com.apple.chronod",
+        "com.apple.liveactivitiesd", "com.apple.navd",
       ],
       serviceDescriptions: [
+        "com.apple.linkd": "Looks up App Intents for interactive widget buttons.",
         "com.apple.navd":
           "Supports the Maps widget without repeated navigation connection failures.",
         "com.apple.PosterBoard": "Renders Home and Lock Screen wallpaper scenes.",

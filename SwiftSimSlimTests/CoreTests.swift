@@ -459,3 +459,14 @@ actor FakeSimulator {
   }
   #expect(visited == ["data", "Documents", "keep", "tmp", "durable"])
 }
+
+@Test func widgetButtonsKeepAppIntentsRegistry() throws {
+  let link = "com.apple.linkd"
+  let full = try ServiceCatalog.desired(except: [], keep: [])
+  #expect(full.contains(link))
+  for category in ["widgets", "other"] {
+    let retained = try ServiceCatalog.desired(except: [category], keep: [])
+    #expect(!retained.contains(link))
+    #expect(ServiceCatalog.delta(current: full, desired: retained).enable.contains(link))
+  }
+}
