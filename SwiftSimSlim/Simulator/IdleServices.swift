@@ -28,6 +28,12 @@ struct IdleServices {
     return due.sorted { $0.label < $1.label }
   }
 
+  fileprivate static func canStop(_ label: String) -> Bool {
+    // A suspended app can have an active transfer even when launchd reports no clients.
+    label != ServiceCatalog.backgroundTransfers && ServiceCatalog.slimmable.contains(label)
+      && !ServiceCatalog.compatibility.contains(label)
+  }
+
   static func candidates(_ output: String) throws -> Set<Job> {
     _ = try LiveServiceJobs.loadedLabels(output)
     var jobs: Set<Job> = []
@@ -38,7 +44,7 @@ struct IdleServices {
       if label.hasPrefix("UIKitApplication:") && !label.hasPrefix("UIKitApplication:com.apple.") {
         return []
       }
-      if ServiceCatalog.slimmable.contains(label), !ServiceCatalog.compatibility.contains(label) {
+      if canStop(label) {
         jobs.insert(Job(label: label, pid: pid))
       }
     }
@@ -76,8 +82,7 @@ extension SwiftSimSlimBackend {
   }
 
   func stopIdleJob(_ job: IdleServices.Job, device: RawDevice) async throws -> Bool {
-    guard ServiceCatalog.slimmable.contains(job.label),
-      !ServiceCatalog.compatibility.contains(job.label), device.isBooted,
+    guard IdleServices.canStop(job.label), device.isBooted,
       deviceSets.contains(device.set)
     else { return false }
     let current = try await find(device.udid, set: device.set)

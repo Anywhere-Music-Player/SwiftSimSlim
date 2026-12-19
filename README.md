@@ -42,10 +42,16 @@ Click **Resident RAM** to open the breakdown for a running simulator. These thre
 
 The readings overlap. Use **Resident RAM** for a before-and-after comparison, or **Process footprint** when comparing with earlier releases. [Resident RAM release notes](docs/releases/26.2.2.md)
 
-## Highlights from the 26.2 series
+## 🆕 What's new in 26.3
+
+[Explore Settings](#settings) to choose which services to keep. In **Services Monitor → Managed**, compare your saved profile with a running simulator. **Stop** cancels a batch and its queued work while keeping completed changes. The **Resident RAM** popover can now request a rebuild for a missing runtime cache.
+
+[Read the 26.3 release notes](docs/releases/26.3.md)
+
+## 🖥️ Simulator previews
 
 - **Grid** shows the screens of several running simulators side by side. Visible screens refresh every four seconds by default, with up to four captures at once. Shutdown devices have a placeholder.
-- **Table** keeps the service state, disk size, and RAM columns in view. Turn on **Show Previews** for a miniature screen in each row. Turn it off to stop screen capture in the table.
+- **Table** keeps the service state, disk size, and RAM columns in view. Use the small and large screen icons to resize previews. **Show Previews** controls capture in both layouts. Turn it off to stop capturing screens.
 - **Settings → Memory → Profile Files** imports and exports service selections as JSON compatible with the upstream CLI. Import a profile, review the selected services, then apply it with **Slim**.
 - When an orange triangle appears next to **Resident RAM**, click it to see why macOS may keep private copies of library pages. If optional services are still enabled, **Review Optional Services…** previews changes for that simulator. A fully slim device shows that all managed optional services are already disabled. [RAM warning release notes](docs/releases/26.2.1.md)
 
@@ -53,15 +59,31 @@ The readings overlap. Use **Resident RAM** for a before-and-after comparison, or
   <a href="docs/images/swiftsimslim-table-previews.png"><img src="docs/images/swiftsimslim-table-previews.png" alt="Table with Show Previews enabled, screen thumbnails beside device names, and per-device actions" width="1000"></a>
 </p>
 
-The grid and table above show the native SwiftUI views with a sample device list and screen captures from iOS 27.3 simulators. [26.2 release notes](docs/releases/26.2.md)
+These [26.2 examples](docs/releases/26.2.md) show a sample device list with screen captures from iOS 27.3 simulators. In 26.3 the same preview controls stay visible when switching layouts.
+
+<a id="settings"></a>
 
 ## ⚙️ Settings
 
-Open **SwiftSimSlim → Settings** with **⌘,** or use the shortcuts at the bottom of the main sidebar. Changes are saved locally. Changing a service or cleanup switch does not run an operation.
+Open **SwiftSimSlim → Settings** with **⌘,** or use the shortcuts at the bottom of the main sidebar. Changes are saved locally. Apply the profile when you are ready to change a simulator.
+
+| Switch | When you apply the profile |
+| --- | --- |
+| **On** | The service is allowed to run when needed. |
+| **Off** | SwiftSimSlim disables the service. |
+
+**Compatibility** groups services by the risk of disabling them for UI tests. The four high-risk switches start on. Leave them on for XCUITest and VoiceOver. If your app transfers files while suspended, turn on **Background Downloads**.
+
+[![Compatibility settings with separate On and Off explanations and four high-risk switches enabled](docs/images/swiftsimslim-settings-compatibility.png)](docs/images/swiftsimslim-settings-compatibility.png)
+
+| Memory | Disk Cleanup |
+| --- | --- |
+| [![Memory settings with optional services and risk levels](docs/images/swiftsimslim-settings-memory.png)](docs/images/swiftsimslim-settings-memory.png) | [![Disk Cleanup settings with category switches and impact descriptions](docs/images/swiftsimslim-settings-disk.png)](docs/images/swiftsimslim-settings-disk.png) |
+
+Select an image to open it at full size.
 
 - **General** controls boot state and restores defaults. Resetting defaults keeps per-device idle preferences and saved recovery points.
 - **Memory** starts at **Maximum Slim**. Turn on categories or individual services to keep them available. Search by label or description. Estimated RAM values can overlap.
-- **Compatibility** offers shortcuts for push notifications, StoreKit, widgets and iCloud. These switches edit the Memory profile. Accessibility and UI testing infrastructure stay protected even at Maximum Slim. Tests that depend on other features still need those services.
 - **Disk Cleanup** starts with every supported category selected. **Routine Only** selects caches, logs and temporary files. Changes also appear in the Disk Size sidebar. Check the consequences of removing downloads and personalization history before confirming.
 - **Automation** sets the default for new idle checks and the minimum idle time. Existing per-device choices take precedence.
 - **Appearance** controls table and grid layouts, preview size and refresh interval. **About** shows the build version and release links.
@@ -80,7 +102,7 @@ Open **SwiftSimSlim → Settings** with **⌘,** or use the shortcuts at the bot
 <details>
 <summary><strong>See the disk cleanup, app storage, and wallpaper tools</strong></summary>
 
-These screenshots use sample devices and files.
+These earlier screenshots use sample devices and files. The current cleanup settings are shown [above](#settings).
 
 **Disk Cleanup** shows the selected size, categories, and per-device progress.
 
@@ -108,12 +130,12 @@ Earlier release notes cover [wallpaper controls](docs/releases/26.1.2.md), [devi
 
 ### Install from source
 
-You need a Mac with Xcode and its simulator tools, plus an installed iOS Simulator runtime. **Persistent slimming requires iOS 18.5 or later.** The release was built with Xcode 27.2 and uses its JSON project format. See the [verification matrix](#safety-and-test-matrix) for the recorded environment and its limits.
+You need a Mac with Xcode and its simulator tools, plus an installed iOS Simulator runtime. **Persistent slimming requires iOS 18.5 or later.** The release was built with Xcode 27.3 and uses its JSON project format. See the [verification matrix](#safety-and-test-matrix) for the recorded environment and its limits.
 
-Download the [26.2.2 source archive](https://github.com/Anywhere-Music-Player/SwiftSimSlim/archive/refs/tags/26.2.2.zip) or check out the release with Git.
+Download the [26.3 source archive](https://github.com/Anywhere-Music-Player/SwiftSimSlim/archive/refs/tags/26.3.zip) or check out the release with Git.
 
 ```sh
-git clone --branch 26.2.2 https://github.com/Anywhere-Music-Player/SwiftSimSlim.git
+git clone --branch 26.3 https://github.com/Anywhere-Music-Player/SwiftSimSlim.git
 cd SwiftSimSlim
 open SwiftSimSlim.xcodeproj
 ```
@@ -188,17 +210,17 @@ Select one simulator and use **Service State**, or its row menu:
 - **Export Saved State…** writes the snapshot as JSON: capture date, exact UUID, device set, runtime, original boot state, and disabled labels. Export is for inspection/archiving; arbitrary JSON import is not supported.
 - **Unslim** enables all managed services. It is different from restoring a saved partial profile.
 
-Restoration only touches the current allowlist, always enables required compatibility services, and preserves current unmanaged overrides. Unmanaged labels in the export are informational. The snapshot is not an app-data backup and cannot undo Erase or disk cleanup. Successful Erase/Delete removes that device’s recovery point. Restoration rejects a mismatched UUID, device set, or runtime.
+Restoration only touches the current allowlist, enables required compatibility services and the four high-risk services, and preserves current unmanaged overrides. Unmanaged labels in the export are informational. The snapshot is not an app-data backup and cannot undo Erase or disk cleanup. Successful Erase/Delete removes that device’s recovery point. Restoration rejects a mismatched UUID, device set, or runtime.
 
 On failure, the original boot state is recovered when possible and the saved service state remains available for explicit restoration. Partially applied service changes are **not automatically rolled back**. Activity reports recovery failures too; inspect the log before retrying.
 
 ## Additional service controls
 
-**Services Monitor** opens from **Service State**, a booted device’s RAM popover or its actions menu. Search by service or PID and filter running jobs, jobs running despite a disabled override, or services stopped by SwiftSimSlim. The monitor waits five seconds between samples while open. Per-process resident memory (RSS) includes shared pages. Last seen records when the monitor observed a running process. Automatic stop times cover this SwiftSimSlim session.
+**Services Monitor** opens from **Service State**, a booted device’s RAM popover or its actions menu. The **Managed** filter compares the current **Simulator** setting with the proposed **Profile**, including services that have no running process. A PID means the service is running. Search by service or PID and filter running jobs, jobs running despite a disabled override, or services stopped by SwiftSimSlim. The monitor waits five seconds between samples while open. Per-process resident memory (RSS) includes shared pages. Last seen records when the monitor observed a running process. Automatic stop times cover this SwiftSimSlim session.
 
 Keeping **Widgets & Wallpaper** also keeps `linkd` available for interactive widget buttons. Clones made in SwiftSimSlim inherit the source’s **Stop Idle Services** preference independently.
 
-**Accessibility and UI testing.** Full Slim leaves VoiceOver, AccessibilityUIServer and testmanagerd alone. It keeps `voiced` and `axassetsd` enabled, repairing old overrides when you apply a profile. Disk cleanup preserves accessibility voices and text-to-speech models. Keep any other services your test needs, such as push, widgets or StoreKit.
+**Accessibility and UI testing.** Maximum Slim enables UI Testing, VoiceOver, Accessibility UI and Remote Accessibility by default. You can turn each one off in Compatibility. Review the warning before applying the profile, as tests or assistive tools may stop working. Idle checks never stop these four services. High-risk choices stay local and are excluded from upstream profile files. Importing a profile or restoring a saved state keeps these services enabled. SwiftSimSlim keeps `voiced` and `axassetsd` enabled, repairing old overrides when you apply a profile. Disk cleanup preserves accessibility voices and text-to-speech models. Keep any other services your test needs, such as push, widgets or StoreKit.
 
 If Services Monitor warns about disabled voice services, open **Memory Use → Service State → Preview Service Changes**. Review all changes, including the entries to enable `voiced` and `axassetsd`, before applying the profile. For new voice downloads, turn on **Settings → Compatibility → New voice downloads** to keep `mobileassetd`.
 

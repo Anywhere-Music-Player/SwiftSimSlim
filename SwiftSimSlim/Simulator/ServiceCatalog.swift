@@ -2,6 +2,8 @@ import Foundation
 
 /// Allowlist and descriptions derived from simslim (MIT, Copyright 2026 Interlap).
 enum ServiceCatalog {
+  static let backgroundTransfers = "com.apple.nsurlsessiond"
+
   static let categories: [SlimCategory] = [
     .init(
       id: "widgets", name: "Widgets & Wallpaper",
@@ -185,16 +187,17 @@ enum ServiceCatalog {
         "com.apple.remindd": "Stores and synchronizes reminders.",
       ], alwaysEnabled: []),
     .init(
-      id: "web", name: "Safari Sync & Web Services",
-      description: "Safari sync, web push, privacy, and universal-link services.",
-      downside: "Universal links and Safari sync or background web services will not work.",
+      id: "web", name: "Safari, Links & Downloads",
+      description: "Safari sync, web push, universal links and background file transfers.",
+      downside:
+        "Universal links, Safari sync and background uploads or downloads may stop working.",
       approxMemoryMB: 50,
       labels: [
         "com.apple.SafariBookmarksSyncAgent", "com.apple.Safari.History",
         "com.apple.Safari.passwordbreachd", "com.apple.Safari.SafeBrowsing.Service",
         "com.apple.safarifetcherd", "com.apple.WebBookmarks.webbookmarksd",
         "com.apple.webkit.adattributiond", "com.apple.webkit.webpushd", "com.apple.webprivacyd",
-        "com.apple.swcd",
+        "com.apple.swcd", backgroundTransfers,
       ],
       serviceDescriptions: [
         "com.apple.Safari.History": "Maintains and synchronizes Safari history.",
@@ -205,6 +208,8 @@ enum ServiceCatalog {
           "Maintains web bookmarks, clips, and Reading List data.",
         "com.apple.safarifetcherd": "Fetches Safari content in the background.",
         "com.apple.swcd": "Matches universal links with installed apps.",
+        backgroundTransfers:
+          "Handles background URLSession downloads and uploads while apps are suspended.",
         "com.apple.webkit.adattributiond": "Processes privacy-preserving web ad attribution.",
         "com.apple.webkit.webpushd": "Receives push notifications for websites.",
         "com.apple.webprivacyd": "Maintains Safari privacy-protection data.",
@@ -436,9 +441,21 @@ enum ServiceCatalog {
   ]
   static let slimmable = Set(categories.flatMap(\.labels))
   static let compatibility = Set(categories.flatMap { $0.alwaysEnabledServices.map(\.label) })
-  static let managed = slimmable.union(compatibility)
+  // These jobs require an explicit choice and are never part of automatic slimming.
+  enum HighRisk: String, CaseIterable, Codable, Sendable {
+    case testing = "com.apple.testmanagerd"
+    case voiceOver = "com.apple.VoiceOverTouch"
+    case accessibility = "com.apple.AccessibilityUIServer"
+    case remote = "com.apple.accessibility.axremoted"
+  }
+
+  static let highRisk = Set(HighRisk.allCases.map(\.rawValue))
+  static let configurable = slimmable.union(highRisk)
+  static let managed = configurable.union(compatibility)
   static func desired(except: Set<String>, keep: Set<String>) throws -> Set<String> {
-    guard except.isSubset(of: Set(categories.map(\.id))), keep.isSubset(of: managed) else {
+    guard except.isSubset(of: Set(categories.map(\.id))),
+      keep.isSubset(of: slimmable.union(compatibility))
+    else {
       throw SimulatorError("Unknown service or category in the selected profile.")
     }
     let retained = categories.filter { except.contains($0.id) }.flatMap(\.labels)
@@ -447,7 +464,7 @@ enum ServiceCatalog {
   static func delta(current: Set<String>, desired: Set<String>) -> (
     disable: [String], enable: [String]
   ) {
-    let desired = desired.intersection(slimmable).subtracting(compatibility)
+    let desired = desired.intersection(configurable).subtracting(compatibility)
     return (
       desired.subtracting(current).sorted(),
       current.intersection(managed).subtracting(desired).sorted()

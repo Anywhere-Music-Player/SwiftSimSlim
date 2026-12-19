@@ -120,14 +120,19 @@ struct ServiceProfileSnapshot: Sendable, Equatable {
   let labels: Set<String>
   let preserveBootState: Bool
   var withoutRestart = false
-  let disabledCount: Int
+  let desired: Set<String>
+  var disabledCount: Int { desired.intersection(ServiceCatalog.slimmable).count }
   var reviewedStates: [String: Set<String>] = [:]
 
-  init(categories: Set<String>, labels: Set<String>, preserveBootState: Bool) throws {
+  init(
+    categories: Set<String>, labels: Set<String>, preserveBootState: Bool,
+    disabledHighRisk: Set<ServiceCatalog.HighRisk> = []
+  ) throws {
     self.categories = categories
     self.labels = labels
     self.preserveBootState = preserveBootState
-    disabledCount = try ServiceCatalog.desired(except: categories, keep: labels).count
+    desired = try ServiceCatalog.desired(except: categories, keep: labels)
+      .union(disabledHighRisk.map(\.rawValue))
   }
 }
 

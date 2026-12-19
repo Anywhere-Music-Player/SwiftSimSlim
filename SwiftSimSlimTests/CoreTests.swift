@@ -409,7 +409,9 @@ actor FakeSimulator {
     "com.apple.VoiceOverTouch", "com.apple.AccessibilityUIServer", "com.apple.testmanagerd",
     "com.apple.accessibility.axremoted",
   ]
-  #expect(ServiceCatalog.managed.isDisjoint(with: protected))
+  #expect(ServiceCatalog.highRisk == protected)
+  #expect(ServiceCatalog.slimmable.isDisjoint(with: protected))
+  #expect(ServiceCatalog.configurable.isDisjoint(with: ServiceCatalog.compatibility))
   let desired = try ServiceCatalog.desired(except: [], keep: required)
   #expect(required.isSubset(of: ServiceCatalog.compatibility))
   #expect(required.isDisjoint(with: ServiceCatalog.slimmable))

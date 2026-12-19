@@ -35,7 +35,7 @@ private let idleDescription = """
   #expect(try IdleServices.candidates(idleList) == [idleJob])
   for label in [
     "com.apple.VoiceOverTouch", "com.apple.AccessibilityUIServer", "com.apple.testmanagerd",
-    "com.apple.voiced", "com.apple.accessibility.axassetsd",
+    "com.apple.voiced", "com.apple.accessibility.axassetsd", "com.apple.nsurlsessiond",
   ] {
     #expect(try IdleServices.candidates("PID Status Label\n33 0 " + label).isEmpty)
   }

@@ -45,6 +45,7 @@ struct ServiceProfileFile: Codable {
 extension AppModel {
   func importServiceProfile(_ data: Data) throws {
     let selection = try ServiceProfileFile.selection(from: data)
+    settings.disabledHighRisk = []
     keptCategoryIDs = selection.categories
     keptServiceLabels = selection.labels
   }

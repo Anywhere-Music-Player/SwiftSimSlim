@@ -115,7 +115,7 @@ extension SwiftSimSlimBackend {
     udid: String, desired: Set<String>,
     readOffline: @Sendable (String) throws -> Set<String> = { try DisabledStore.read(udid: $0) }
   ) async throws -> ServiceChangePlan {
-    guard desired.isSubset(of: ServiceCatalog.slimmable) else {
+    guard desired.isSubset(of: ServiceCatalog.configurable) else {
       throw SimulatorError("Profile contains services that cannot be disabled.")
     }
     let device = try await profileDevice(udid)
@@ -140,7 +140,7 @@ extension SwiftSimSlimBackend {
     defer {
       timing("profile-total (capture, save, apply, boot, verification, recovery)", start, udid)
     }
-    guard desired.isSubset(of: ServiceCatalog.slimmable) else {
+    guard desired.isSubset(of: ServiceCatalog.configurable) else {
       throw SimulatorError("Profile contains services that cannot be disabled.")
     }
     let device = try await profileDevice(udid)

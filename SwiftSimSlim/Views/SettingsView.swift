@@ -23,48 +23,30 @@ enum SettingsPage: String, CaseIterable, Identifiable {
   }
 }
 
-struct SettingsView: View {
+struct SettingsPageView: View {
+  let page: SettingsPage
+  let navigate: (SettingsPage) -> Void
   @Environment(AppModel.self) private var model
   @AppStorage("simulatorLayout") private var layout = SimulatorLayout.table
-  @AppStorage("gridPreviewSize") private var gridSize = GridPreviewSize.standard
-  @AppStorage("tableScreenPreviews") private var tablePreviews = false
+  @AppStorage("gridPreviewSize") private var previewSize = PreviewSize.standard
+  @AppStorage("tableScreenPreviews") private var showPreviews = false
   @State private var confirmingReset = false
 
   var body: some View {
-    NavigationSplitView {
-      List(
-        SettingsPage.allCases,
-        selection: Binding(
-          get: { Optional(model.settingsPage) },
-          set: { if let page = $0 { model.settingsPage = page } }
-        )
-      ) { page in
-        Label(page.rawValue, systemImage: page.symbol)
-          .padding(.vertical, 4)
-          .tag(page)
-          .accessibilityIdentifier("settings-" + page.rawValue)
+    Group {
+      switch page {
+      case .general: general
+      case .memory: MemorySettingsView()
+      case .disk: disk
+      case .compatibility: compatibility
+      case .automation: automation
+      case .appearance: appearance
+      case .about: about
       }
-      .listStyle(.sidebar)
-      .navigationSplitViewColumnWidth(min: 180, ideal: 190, max: 220)
-      .toolbar(removing: .sidebarToggle)
-    } detail: {
-      Group {
-        switch model.settingsPage {
-        case .general: general
-        case .memory: MemorySettingsView()
-        case .disk: disk
-        case .compatibility: compatibility
-        case .automation: automation
-        case .appearance: appearance
-        case .about: about
-        }
-      }
-      .formStyle(.grouped)
-      .toggleStyle(.switch)
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .navigationTitle(model.settingsPage.rawValue)
     }
-    .frame(minWidth: 860, idealWidth: 960, minHeight: 560, idealHeight: 680)
+    .formStyle(.grouped)
+    .toggleStyle(.switch)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
   private var general: some View {
@@ -72,25 +54,22 @@ struct SettingsView: View {
     return Form {
       Section("Optimization") {
         LabeledContent(
-          "Service profile", value: model.effectiveKeptLabels.isEmpty ? "Maximum Slim" : "Custom")
+          "Service profile", value: model.settings.isMaximumSlim ? "Maximum Slim" : "Custom")
         Button {
-          model.settingsPage = .memory
+          navigate(.memory)
         } label: {
           LabeledContent(
             "Optional services to disable",
             value: "\(model.disabledDaemonCount) of \(ServiceCatalog.slimmable.count)")
         }.buttonStyle(.link)
         Button {
-          model.settingsPage = .disk
+          navigate(.disk)
         } label: {
           LabeledContent(
             "Cleanup categories",
             value: "\(model.settings.cleanup.count) of \(OptimizationSettings.cleanable.count)")
         }.buttonStyle(.link)
-        Label(
-          "Accessibility, UI testing and voice resources are protected.", systemImage: "lock.shield"
-        )
-        .foregroundStyle(.secondary)
+        HighRiskSummary(disabled: model.settings.disabled)
       }
       Section("Simulator state") {
         Toggle(isOn: $model.settings.preserveBootState) {
@@ -106,8 +85,8 @@ struct SettingsView: View {
             Button("Restore Defaults", role: .destructive) {
               model.settings = OptimizationSettings()
               layout = .table
-              gridSize = .standard
-              tablePreviews = false
+              previewSize = .standard
+              showPreviews = false
             }
             Button("Cancel", role: .cancel) {}
           } message: {
@@ -151,14 +130,20 @@ struct SettingsView: View {
               )
             ) {
               VStack(alignment: .leading, spacing: 4) {
-                Text(category.name).fontWeight(.medium)
-                Text(category.risk).font(.caption.weight(.semibold))
-                  .foregroundStyle(routine ? Color.secondary : Color.orange)
-                Text(category.description + " " + category.downside + " " + category.recovery)
-                  .font(.callout).foregroundStyle(.secondary).fixedSize(
-                    horizontal: false, vertical: true)
-              }.padding(.vertical, 4)
-            }.accessibilityIdentifier("cleanup-" + category.id)
+                HStack {
+                  Text(category.name).fontWeight(.medium)
+                  if !routine {
+                    Text(category.risk).font(.caption.weight(.medium)).foregroundStyle(.orange)
+                  }
+                }
+                Text(category.downside)
+                  .font(.callout).foregroundStyle(.secondary)
+                  .fixedSize(horizontal: false, vertical: true)
+              }.padding(.vertical, 2)
+            }
+            .help(category.description + " " + category.recovery)
+            .accessibilityHint(category.description + " " + category.recovery)
+            .accessibilityIdentifier("cleanup-" + category.id)
           }
         }
       }
@@ -166,68 +151,110 @@ struct SettingsView: View {
   }
 
   private var compatibility: some View {
-    Form {
-      Section("Always protected") {
-        protected(
-          "Accessibility & VoiceOver",
-          "Keeps the accessibility interface, system voices and accessibility voice assets available."
-        )
-        protected(
-          "UI testing",
-          "SwiftSimSlim leaves testmanagerd and AccessibilityUIServer alone during slimming and idle checks."
-        )
-        protected(
-          "Background downloads",
-          "SwiftSimSlim never disables the system download service (nsurlsessiond).")
+    VStack(spacing: 0) {
+      VStack(alignment: .leading, spacing: 8) {
+        Text("Service profile").font(.headline)
+        ServiceProfileGuide(hint: "Check Services Monitor for the current simulator state.")
       }
-      Section {
-        feature(
-          "Push notifications", "Keep the push service for remote notifications.",
-          labels: OptimizationSettings.push)
-        feature(
-          "In-app purchases", "Keep StoreKit, App Store and related account services.",
-          labels: OptimizationSettings.purchases)
-        feature(
-          "New voice downloads",
-          "Keep the system asset downloader for additional voices. iOS may download other assets too.",
-          labels: ["com.apple.mobileassetd"])
-        ForEach(model.categories.filter { ["widgets", "icloud"].contains($0.id) }) { category in
-          Toggle(
-            isOn: Binding(
-              get: { model.categoryIsKept(category) },
-              set: { model.setCategory(category, keptEnabled: $0) }
+      .padding(.horizontal, 20).padding(.top, 12)
+      .fixedSize(horizontal: false, vertical: true)
+      Form {
+        Section {
+          ForEach(ServiceCatalog.HighRisk.allCases, id: \.self) { service in
+            serviceSwitch(
+              service.title, service.impact, risk: .high,
+              enabled: Binding(
+                get: { !model.settings.disabledHighRisk.contains(service) },
+                set: { enabled in
+                  if enabled {
+                    model.settings.disabledHighRisk.remove(service)
+                  } else {
+                    model.settings.disabledHighRisk.insert(service)
+                  }
+                })
             )
-          ) {
-            description(
-              category.id == "widgets" ? "Widgets & Live Activities" : "iCloud & CloudKit",
-              category.description)
+            .help(service.rawValue)
+            .accessibilityIdentifier("keep-" + service.rawValue)
           }
+        } header: {
+          riskHeading(.high, "Recommended on for UI tests and accessibility")
         }
-      } header: {
-        Text("Keep for your app")
-      } footer: {
-        Text(
-          "These switches update the same services as Memory. Enable the features your tests exercise before applying the profile. Reapply the profile after changing these settings."
-        )
+        Section {
+          feature(
+            "Background Downloads",
+            "Keep uploads and downloads running while your app is suspended.",
+            labels: [ServiceCatalog.backgroundTransfers]
+          )
+          .accessibilityIdentifier("keep-background-transfers")
+          feature(
+            "Push Notifications", "Receive remote notifications during tests.",
+            labels: OptimizationSettings.push)
+          feature(
+            "In-App Purchases", "Use StoreKit, the App Store and related accounts.",
+            labels: OptimizationSettings.purchases)
+          feature(
+            "New Voice Downloads",
+            "Download additional voices. iOS may also fetch other system assets.",
+            labels: ["com.apple.mobileassetd"])
+          ForEach(model.categories.filter { ["widgets", "icloud"].contains($0.id) }) { category in
+            categorySwitch(category)
+          }
+        } header: {
+          riskHeading(.medium, "Keep if your app uses these features")
+        }
+        Section {
+          ForEach(model.categories.filter { $0.risk == .low }) { category in
+            categorySwitch(category)
+          }
+        } header: {
+          riskHeading(.low, "Usually optional for UI tests")
+        }
       }
     }
+  }
+
+  private func riskHeading(_ risk: ServiceRisk, _ title: String) -> some View {
+    HStack(spacing: 10) {
+      Label(risk.rawValue, systemImage: risk.symbol).foregroundStyle(risk.color)
+      Text(title).font(.callout).foregroundStyle(.secondary)
+    }
+  }
+
+  private func serviceSwitch(
+    _ title: String, _ detail: String, risk: ServiceRisk, enabled: Binding<Bool>
+  ) -> some View {
+    Toggle(isOn: enabled) {
+      HStack(alignment: .firstTextBaseline) {
+        VStack(alignment: .leading, spacing: 3) {
+          Text(title).fontWeight(.medium).foregroundStyle(risk == .high ? risk.color : .primary)
+          Text(detail).font(.callout).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        Spacer(minLength: 8)
+        Text(enabled.wrappedValue ? "On" : "Off")
+          .font(.callout.weight(.medium))
+          .foregroundStyle(enabled.wrappedValue ? risk.color : .secondary)
+          .frame(width: 28, alignment: .trailing)
+          .accessibilityHidden(true)
+      }
+    }
+    .tint(risk.color)
+  }
+
+  private func categorySwitch(_ category: SlimCategory) -> some View {
+    serviceSwitch(
+      category.name, category.description, risk: category.risk,
+      enabled: Binding(
+        get: { model.categoryIsKept(category) },
+        set: { model.setCategory(category, keptEnabled: $0) }))
   }
 
   private func feature(_ title: String, _ detail: String, labels: Set<String>) -> some View {
-    Toggle(
-      isOn: Binding(
+    serviceSwitch(
+      title, detail, risk: .medium,
+      enabled: Binding(
         get: { labels.isSubset(of: model.effectiveKeptLabels) },
-        set: { model.settings.setLabels(labels, keep: $0) }
-      )
-    ) { description(title, detail) }
-  }
-
-  private func protected(_ title: String, _ detail: String) -> some View {
-    HStack {
-      description(title, detail)
-      Spacer()
-      Label("Protected", systemImage: "lock.fill").foregroundStyle(.blue).fixedSize()
-    }
+        set: { model.settings.setLabels(labels, keep: $0) }))
   }
 
   private var automation: some View {
@@ -262,9 +289,11 @@ struct SettingsView: View {
         Picker("Layout", selection: $layout) {
           ForEach(SimulatorLayout.allCases, id: \.self) { Text($0.rawValue).tag($0) }
         }.pickerStyle(.segmented)
-        Toggle("Show previews in the table", isOn: $tablePreviews)
-        Picker("Grid preview size", selection: $gridSize) {
-          ForEach(GridPreviewSize.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        Toggle("Show previews", isOn: $showPreviews)
+        LabeledContent("Preview size") {
+          PreviewSizePicker(size: $previewSize)
+            .labelsHidden()
+            .disabled(!showPreviews)
         }
       }
       Section {
@@ -275,7 +304,7 @@ struct SettingsView: View {
         }
       } footer: {
         Text(
-          "Only visible running simulators are captured. Turn off table previews or increase the interval to reduce CPU use."
+          "Table and Grid share the same preview settings. Only visible running simulators are captured. Turn off previews or increase the interval to reduce CPU use."
         )
       }
     }

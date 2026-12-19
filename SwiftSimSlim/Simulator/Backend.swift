@@ -278,7 +278,7 @@ struct SwiftSimSlimBackend: Sendable {
   }
 
   func ensure(_ device: RawDevice, desired: Set<String>) async throws {
-    guard desired.isSubset(of: ServiceCatalog.slimmable),
+    guard desired.isSubset(of: ServiceCatalog.configurable),
       desired.isDisjoint(with: ServiceCatalog.compatibility)
     else {
       throw SimulatorError("Profile contains services that cannot be disabled.")

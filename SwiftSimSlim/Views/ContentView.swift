@@ -4,8 +4,8 @@ import SwiftUI
 struct ContentView: View {
   @Environment(AppModel.self) private var model
   @AppStorage("simulatorLayout") private var layout = SimulatorLayout.table
-  @AppStorage("gridPreviewSize") private var gridSize = GridPreviewSize.standard
-  @AppStorage("tableScreenPreviews") private var tablePreviews = false
+  @AppStorage("gridPreviewSize") private var previewSize = PreviewSize.standard
+  @AppStorage("tableScreenPreviews") private var showPreviews = false
   @State private var previews = ScreenPreviews()
   @Environment(\.scenePhase) private var scenePhase
   @State private var searchText = ""
@@ -13,7 +13,10 @@ struct ContentView: View {
   @State private var managementSheet: SimulatorManagementSheet?
   @State private var slimmingMode: SlimmingMode = .memory
 
-  init(mode: SlimmingMode = .memory) {
+  private let showSettings: (SettingsPage) -> Void
+
+  init(mode: SlimmingMode = .memory, showSettings: @escaping (SettingsPage) -> Void = { _ in }) {
+    self.showSettings = showSettings
     _slimmingMode = State(initialValue: mode)
   }
 
@@ -48,7 +51,8 @@ struct ContentView: View {
 
   var body: some View {
     NavigationSplitView {
-      ProfileSidebar(mode: $slimmingMode)
+      ProfileSidebar(mode: $slimmingMode, showSettings: showSettings)
+        .toolbar(removing: .sidebarToggle)
         .navigationSplitViewColumnWidth(min: 290, ideal: 320, max: 400)
     } detail: {
       VStack(spacing: 0) {
@@ -68,7 +72,7 @@ struct ContentView: View {
         Divider()
         ActivityPanel()
       }
-      .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+      .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
       .background(Color(nsColor: .windowBackgroundColor))
     }
     .onChange(of: model.requestsFullSlimAndClean) { _, requested in
@@ -287,7 +291,7 @@ struct ContentView: View {
           Text("\(model.selectionCount) selected")
             .fontWeight(.semibold)
           if slimmingMode == .memory {
-            Text("· profile will disable \(model.disabledDaemonCount) services")
+            Text("· profile will disable \(model.settings.disabled.count) services")
               .foregroundStyle(.secondary)
           } else if model.isAnalyzingDisk {
             Text("· analyzing disk usage…")
@@ -304,22 +308,14 @@ struct ContentView: View {
           }
         }
 
-        Spacer()
-        if layout == .table {
-          Toggle("Show Previews", isOn: $tablePreviews)
-            .toggleStyle(.checkbox)
-            .fixedSize()
-        } else {
-          Picker("Grid preview size", selection: $gridSize) {
-            ForEach(GridPreviewSize.allCases, id: \.self) { size in
-              Text(size.rawValue).tag(size)
-            }
-          }
-          .pickerStyle(.segmented)
+        Spacer(minLength: 0)
+        Toggle("Show Previews", isOn: $showPreviews)
+          .toggleStyle(.checkbox)
+          .fixedSize()
+          .help("Show live previews in Table and Grid")
+        PreviewSizePicker(size: $previewSize)
           .labelsHidden()
-          .frame(width: 84)
-          .help("Grid preview size")
-        }
+          .disabled(!showPreviews)
         Picker("Simulator layout", selection: $layout) {
           ForEach(SimulatorLayout.allCases, id: \.self) { option in
             Image(systemName: option == .table ? "list.bullet" : "square.grid.2x2")
@@ -330,9 +326,10 @@ struct ContentView: View {
         }
         .pickerStyle(.segmented)
         .labelsHidden()
-        .frame(width: 84)
+        .frame(width: 60)
       }
       .controlSize(.regular)
+      .lineLimit(1)
 
       ForEach(model.batches.filter { !$0.isDiskAnalysis }) { progress in
         VStack(spacing: 5) {
@@ -357,6 +354,10 @@ struct ContentView: View {
     .animation(.easeInOut(duration: 0.2), value: model.batches)
   }
 
+  private var activePreviewSize: PreviewSize? { showPreviews ? previewSize : nil }
+
+  private var capturesEnabled: Bool { showPreviews && scenePhase != .background }
+
   private var simulatorList: some View {
     Group {
       if model.isRefreshing && model.devices.isEmpty {
@@ -371,12 +372,15 @@ struct ContentView: View {
       } else if layout == .grid {
         ScrollView {
           LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: gridSize.minimumWidth), spacing: 12)], spacing: 12
+            columns: [
+              GridItem(
+                .adaptive(minimum: (activePreviewSize ?? .standard).minimumWidth), spacing: 12)
+            ], spacing: 12
           ) {
             ForEach(filteredDevices) { device in
               SimulatorCard(
                 device: device, diskCleanupCategories: selectedCleanableDiskCategories,
-                managementSheet: $managementSheet, size: gridSize)
+                managementSheet: $managementSheet, previewSize: activePreviewSize)
             }
           }
           .padding(12)
@@ -393,17 +397,14 @@ struct ContentView: View {
           anchors.keys.filter { key in
             anchors[key].map { viewport.intersects(geometry[$0]) } ?? false
           })
-        let visible = scenePhase != .background && (layout == .grid || tablePreviews) ? screens : []
+        let visible = capturesEnabled ? screens : []
         Color.clear.onChange(of: visible, initial: true) { _, new in
           previews.show(new, capture: model.screenThumbnail)
         }
       }
     }
-    .task(
-      id: scenePhase != .background && (layout == .grid || tablePreviews)
-        ? model.settings.previewSeconds : 0
-    ) {
-      guard scenePhase != .background, layout == .grid || tablePreviews else { return }
+    .task(id: capturesEnabled ? model.settings.previewSeconds : 0) {
+      guard capturesEnabled else { return }
       while !Task.isCancelled {
         do { try await Task.sleep(for: .seconds(model.settings.previewSeconds)) } catch { return }
         previews.refresh(capture: model.screenThumbnail)
@@ -426,7 +427,8 @@ struct ContentView: View {
               ForEach(filteredDevices) { device in
                 SimulatorRow(
                   device: device, diskCleanupCategories: selectedCleanableDiskCategories,
-                  managementSheet: $managementSheet, showPreview: tablePreviews, columns: columns)
+                  managementSheet: $managementSheet, previewSize: activePreviewSize,
+                  columns: columns)
                 Divider().padding(.leading, 48)
               }
             }

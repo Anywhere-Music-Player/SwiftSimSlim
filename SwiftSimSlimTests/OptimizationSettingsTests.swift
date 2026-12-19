@@ -1,5 +1,4 @@
-import AppKit
-import SwiftUI
+import Foundation
 import Testing
 
 @testable import SwiftSimSlim
@@ -15,9 +14,10 @@ import Testing
   let protected: Set<String> = [
     "com.apple.VoiceOverTouch", "com.apple.AccessibilityUIServer", "com.apple.testmanagerd",
     "com.apple.accessibility.axremoted", "com.apple.accessibility.axassetsd", "com.apple.voiced",
-    "com.apple.nsurlsessiond",
+    "com.apple.gamed", "com.apple.assistantd", "com.apple.sharingd",
   ]
   #expect(protected.isDisjoint(with: app.settings.disabled))
+  #expect(app.settings.disabled.contains("com.apple.nsurlsessiond"))
   let widgets = try #require(app.categories.first { $0.id == "widgets" })
   app.setCategory(widgets, keptEnabled: true)
   app.settings.setLabels(OptimizationSettings.push, keep: true)
@@ -39,6 +39,32 @@ import Testing
       == reopened.settings.disabled)
   reopened.settings = OptimizationSettings()
   #expect(OptimizationSettings.load(from: defaults) == OptimizationSettings())
+}
+
+@Test @MainActor func backgroundTransfersShareOnePreferenceAndPreserveWebExceptions() throws {
+  let suite = "SwiftSimSlim-transfers-" + UUID().uuidString
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  defer { defaults.removePersistentDomain(forName: suite) }
+  let app = AppModel(deviceSets: [], defaults: defaults)
+  let label = "com.apple.nsurlsessiond"
+  let category = try #require(app.categories.first { $0.labels.contains(label) })
+  #expect(category.risk == .medium)
+  #expect(!app.serviceIsKept(label))
+  app.settings.setLabels([ServiceCatalog.backgroundTransfers], keep: true)
+  #expect(app.serviceIsKept(label))
+  #expect(app.settings.disabled == ServiceCatalog.slimmable.subtracting([label]))
+  let reopened = AppModel(deviceSets: [], defaults: defaults)
+  #expect(reopened.serviceIsKept(label))
+  reopened.setService(label, in: category, keptEnabled: false)
+  #expect(reopened.settings.disabled == ServiceCatalog.slimmable)
+  reopened.setCategory(category, keptEnabled: true)
+  reopened.settings.setLabels([ServiceCatalog.backgroundTransfers], keep: false)
+  #expect(reopened.effectiveKeptLabels == Set(category.labels).subtracting([label]))
+  #expect(
+    try ServiceCatalog.desired(except: reopened.keptCategoryIDs, keep: reopened.keptServiceLabels)
+      == reopened.settings.disabled)
+  reopened.resetProfile()
+  #expect(reopened.settings.disabled == ServiceCatalog.slimmable)
 }
 
 @Test @MainActor func settingsShareServicesAcrossCategoriesAndValidateStoredValues() throws {
@@ -103,10 +129,7 @@ import Testing
   let fake = FakeSimulator()
   let backend = SwiftSimSlimBackend(
     runner: CommandRunner(executor: { try await fake.execute($0, $1) }), deviceSets: ["/fixture"])
-  for label in [
-    "com.apple.voiced", "com.apple.VoiceOverTouch", "com.apple.testmanagerd",
-    "com.apple.AccessibilityUIServer",
-  ] {
+  for label in ServiceCatalog.compatibility.union(["com.apple.unknown"]) {
     await #expect(throws: SimulatorError.self) {
       _ = try await backend.fullSlimAndClean(
         udid: fake.udid, preserveBootState: true, disabledServices: [label],
@@ -153,26 +176,29 @@ import Testing
   #expect(model.settings == OptimizationSettings())
 }
 
-@Test @MainActor func settingsPagesFitAtTwoWindowSizes() async throws {
-  let suite = "SwiftSimSlim-layout-" + UUID().uuidString
+@Test @MainActor func highRiskServicesRequireExplicitSelection() throws {
+  let suite = "SwiftSimSlim-high-risk-" + UUID().uuidString
   let defaults = try #require(UserDefaults(suiteName: suite))
   defer { defaults.removePersistentDomain(forName: suite) }
   let model = AppModel(deviceSets: [], defaults: defaults)
-  let host = NSHostingView(rootView: SettingsView().environment(model).defaultAppStorage(defaults))
-  let window = NSWindow(
-    contentRect: NSRect(x: 0, y: 0, width: 960, height: 680),
-    styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-  window.isReleasedWhenClosed = false
-  window.contentView = host
-  defer { window.close() }
-  for size in [NSSize(width: 960, height: 680), NSSize(width: 860, height: 560)] {
-    window.setContentSize(size)
-    for page in SettingsPage.allCases {
-      model.settingsPage = page
-      try await Task.sleep(for: .milliseconds(60))
-      host.layoutSubtreeIfNeeded()
-      #expect(host.bounds.size == size)
-      #expect(model.settingsPage == page)
-    }
+  model.settings.setLabels(OptimizationSettings.push, keep: true)
+  let original = model.settings.disabled
+  #expect(original.isDisjoint(with: ServiceCatalog.highRisk))
+  for service in ServiceCatalog.HighRisk.allCases {
+    model.settings.disabledHighRisk = [service]
+    let saved = OptimizationSettings.load(from: defaults)
+    #expect(saved.disabled == original.union([service.rawValue]))
+    let snapshot = try ServiceProfileSnapshot(
+      categories: saved.keptCategories, labels: saved.keptLabels, preserveBootState: true,
+      disabledHighRisk: saved.disabledHighRisk)
+    model.settings.disabledHighRisk = []
+    #expect(snapshot.desired == saved.disabled)
+    #expect(model.settings.disabled == original)
   }
+  model.settings.disabledHighRisk = [.voiceOver]
+  try model.importServiceProfile(Data("{}".utf8))
+  #expect(model.settings.isMaximumSlim)
+  model.settings.disabledHighRisk = [.testing]
+  model.resetProfile()
+  #expect(model.settings == OptimizationSettings())
 }

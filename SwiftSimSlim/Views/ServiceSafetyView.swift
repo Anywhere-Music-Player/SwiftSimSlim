@@ -60,6 +60,15 @@ struct ServiceSafetyView: View {
         .disabled(loading || plans.count != devices.count || !plans.allSatisfy(\.isLive))
         .help("Available only for booted simulators. Some services may still require a restart.")
         .accessibilityIdentifier("apply-without-restart")
+      if let profile, !profile.desired.isDisjoint(with: ServiceCatalog.highRisk) {
+        HighRiskSummary(disabled: profile.desired).font(.callout)
+      }
+      if plans.contains(where: {
+        $0.desired.contains(ServiceCatalog.backgroundTransfers)
+          && (!$0.isLive || !$0.current.contains(ServiceCatalog.backgroundTransfers))
+      }) {
+        BackgroundTransferWarning()
+      }
       if loading {
         HStack {
           ProgressView("Reading service state…").frame(maxWidth: .infinity)
@@ -102,7 +111,7 @@ struct ServiceSafetyView: View {
         .textSelection(.enabled)
       }
       Text(
-        "Restore Saved State returns managed services and boot state to the latest saved snapshot. Required services stay enabled; unmanaged settings are preserved. Unslim enables all managed services."
+        "Restore Saved State restores optional services and boot state. Required and high-risk services are enabled. Unslim enables all managed services."
       )
       .font(.caption).foregroundStyle(.secondary)
       .fixedSize(horizontal: false, vertical: true)
@@ -132,7 +141,8 @@ struct ServiceSafetyView: View {
         profile = try ServiceProfileSnapshot(
           categories: unslim ? [] : model.keptCategoryIDs,
           labels: unslim ? ServiceCatalog.slimmable : model.keptServiceLabels,
-          preserveBootState: model.preserveBootState)
+          preserveBootState: model.preserveBootState,
+          disabledHighRisk: unslim ? [] : model.settings.disabledHighRisk)
         await refresh()
       } catch {
         errorMessage = error.localizedDescription

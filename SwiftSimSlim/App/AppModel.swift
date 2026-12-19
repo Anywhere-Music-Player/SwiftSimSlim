@@ -48,7 +48,6 @@ final class AppModel {
   private(set) var isRefreshing = false
   private(set) var lastUpdated: Date?
   var selectedUDIDs: Set<String> = []
-  var settingsPage = SettingsPage.general
   var settings: OptimizationSettings {
     didSet { settings.save(to: defaults) }
   }
@@ -397,7 +396,7 @@ final class AppModel {
   }
 
   var effectiveKeptLabels: Set<String> { settings.kept }
-  var disabledDaemonCount: Int { settings.disabled.count }
+  var disabledDaemonCount: Int { settings.disabled.intersection(ServiceCatalog.slimmable).count }
 
   var bootedCount: Int { devices.filter(\.isBooted).count }
   var selectionCount: Int { selectedUDIDs.count }
@@ -615,6 +614,7 @@ final class AppModel {
   }
 
   func resetProfile() {
+    settings.disabledHighRisk = []
     keptCategoryIDs.removeAll()
     keptServiceLabels.removeAll()
   }
@@ -707,7 +707,9 @@ final class AppModel {
   func applyReviewedProfile(
     _ profile: ServiceProfileSnapshot, plans: [ServiceChangePlan], to devices: [SimulatorDevice]
   ) async {
-    guard Set(plans.map { $0.device.udid }) == Set(devices.map(\.udid)) else { return }
+    guard plans.allSatisfy({ $0.desired == profile.desired }),
+      Set(plans.map { $0.device.udid }) == Set(devices.map(\.udid))
+    else { return }
     var reviewed = profile
     // Offline estimates must be rechecked live; they are never used as proof.
     reviewed.reviewedStates = Dictionary(
@@ -742,7 +744,7 @@ final class AppModel {
     do {
       let profile = try ServiceProfileSnapshot(
         categories: keptCategoryIDs, labels: keptServiceLabels,
-        preserveBootState: preserveBootState)
+        preserveBootState: preserveBootState, disabledHighRisk: settings.disabledHighRisk)
       await run(.slim(profile), on: devices)
     } catch { recordFailure(error.localizedDescription, present: true) }
   }
@@ -851,7 +853,7 @@ final class AppModel {
       case .openPhotos:
         try await backend.openPhotos(udid: device.udid)
       case .preview(let profile):
-        let desired = try ServiceCatalog.desired(except: profile.categories, keep: profile.labels)
+        let desired = profile.desired
         servicePlans[device.udid] = try await backend.previewProfile(
           udid: device.udid, desired: desired)
       case .slim(let profile):
@@ -859,14 +861,14 @@ final class AppModel {
         if profile.withoutRestart {
           let result = try await backend.configureLiveWithBackup(
             udid: device.udid,
-            desired: ServiceCatalog.desired(except: profile.categories, keep: profile.labels),
+            desired: profile.desired,
             expectedCurrent: profile.reviewedStates[device.udid],
             save: { try await store.save($0) })
           serviceRestartRequired[device.udid] = result.restartRequired
         } else {
           try await backend.configureWithBackup(
             udid: device.udid,
-            desired: ServiceCatalog.desired(except: profile.categories, keep: profile.labels),
+            desired: profile.desired,
             preserveBootState: profile.preserveBootState,
             expectedCurrent: profile.reviewedStates[device.udid],
             save: { try await store.save($0) })
@@ -903,7 +905,7 @@ final class AppModel {
           save: { try await store.save($0) })
         if let disabled {
           serviceRestartRequired.removeValue(forKey: device.udid)
-          setCachedDisabled(disabled.count, for: device.udid)
+          setCachedDisabled(disabled.intersection(ServiceCatalog.slimmable).count, for: device.udid)
         }
         diskCleanupResults[device.udid] = result
         let summary = disabled != nil ? "Service profile applied. " : ""
@@ -974,7 +976,7 @@ final class AppModel {
       }
       switch ticket.action {
       case .fullSlimAndClean(let disabled?, _, _, let stopIdle)
-      where disabled == ServiceCatalog.slimmable:
+      where disabled.isSuperset(of: ServiceCatalog.slimmable):
         setIdleMonitoring(stopIdle, for: device)
       case .slim(let profile) where profile.disabledCount == ServiceCatalog.slimmable.count: break
       case .restore, .restoreSaved, .erase, .delete, .slim, .fullSlimAndClean(.some, _, _, _):

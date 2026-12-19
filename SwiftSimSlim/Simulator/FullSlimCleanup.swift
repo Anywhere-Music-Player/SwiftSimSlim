@@ -8,7 +8,7 @@ extension SwiftSimSlimBackend {
     categoryIDs: Set<String> = Set(DiskStore.categories.filter(\.canClean).map(\.id)),
     save: @Sendable (ServiceStateBackup) async throws -> Void
   ) async throws -> SimulatorDiskCleanupResult {
-    if let disabledServices, !disabledServices.isSubset(of: ServiceCatalog.slimmable) {
+    if let disabledServices, !disabledServices.isSubset(of: ServiceCatalog.configurable) {
       throw SimulatorError("The profile contains protected or unknown services.")
     }
     guard disabledServices != nil || !categoryIDs.isEmpty else {

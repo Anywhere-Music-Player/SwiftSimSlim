@@ -5,12 +5,52 @@ enum SimulatorLayout: String, CaseIterable {
   case grid = "Grid"
 }
 
-enum GridPreviewSize: String, CaseIterable {
+// Keep the stored values compatible with the original grid-only setting.
+enum PreviewSize: String, CaseIterable {
   case standard = "1×"
   case large = "2×"
 
   var minimumWidth: CGFloat { self == .large ? 276 : 180 }
-  var height: CGFloat { self == .large ? 368 : 184 }
+  var gridHeight: CGFloat { self == .large ? 368 : 184 }
+  var tableSize: CGSize {
+    self == .large ? CGSize(width: 70, height: 88) : CGSize(width: 35, height: 44)
+  }
+
+  var label: String { self == .large ? "Large previews" : "Small previews" }
+}
+
+struct PreviewSizePicker: View {
+  @Binding var size: PreviewSize
+
+  // Segmented pickers normalize symbol scales. Use equal canvases with distinct glyph sizes.
+  private static let icons = PreviewSize.allCases.map { option in
+    let height: CGFloat = option == .large ? 16 : 10
+    let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { bounds in
+      guard
+        let symbol = NSImage(systemSymbolName: "rectangle.portrait", accessibilityDescription: nil)
+      else { return false }
+      let rect = NSRect(
+        x: bounds.midX - height * 0.375, y: bounds.midY - height / 2,
+        width: height * 0.75, height: height)
+      symbol.draw(in: rect)
+      return true
+    }
+    image.isTemplate = true
+    return (option, image)
+  }
+
+  var body: some View {
+    Picker("Preview size", selection: $size) {
+      ForEach(Self.icons, id: \.0) { option, image in
+        Image(nsImage: image)
+          .accessibilityLabel(option.label)
+          .help(option.label)
+          .tag(option)
+      }
+    }
+    .pickerStyle(.segmented)
+    .frame(width: 60)
+  }
 }
 
 struct SimulatorColumns {
@@ -92,15 +132,17 @@ struct SimulatorCard: View {
   let device: SimulatorDevice
   let diskCleanupCategories: [DiskCleanupCategory]
   @Binding var managementSheet: SimulatorManagementSheet?
-  let size: GridPreviewSize
+  let previewSize: PreviewSize?
 
   var body: some View {
     Button {
       model.toggleSelection(device.udid)
     } label: {
       VStack(alignment: .leading, spacing: 7) {
-        ScreenThumbnail(device: device, large: size == .large)
-          .frame(height: size.height)
+        if let previewSize {
+          ScreenThumbnail(device: device, large: previewSize == .large)
+            .frame(height: previewSize.gridHeight)
+        }
         HStack {
           Text(device.name).font(.headline).lineLimit(1).help(device.name)
           Spacer()

@@ -74,3 +74,15 @@ func readOnlyMonitorOnExistingSimulator() async throws {
   #expect(!sample.running.isEmpty && !sample.resident.isEmpty)
   print("Monitor read: \(sample.running.count) running, \(sample.resident.count) RSS measurements.")
 }
+
+@Test func monitorShowsManagedServicesBeforeTheyRunOnlyAfterReadingState() {
+  var history = ServiceHistory()
+  #expect(history.rows(stops: [:], includeManaged: true).isEmpty)
+  let label = ServiceCatalog.HighRisk.voiceOver.rawValue
+  history.update(.init(running: [:], disabled: [label], resident: [:], time: Date()))
+  let rows = history.rows(stops: [:], includeManaged: true)
+  #expect(Set(rows.map(\.id)) == ServiceCatalog.managed)
+  #expect(rows.filter(\.disabled).map(\.id) == [label])
+  #expect(rows.allSatisfy { $0.pid == nil && $0.lastSeen == nil })
+  #expect(history.rows(stops: [:]).isEmpty)
+}

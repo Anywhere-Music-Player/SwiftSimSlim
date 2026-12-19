@@ -34,11 +34,17 @@ struct FullSlimCleanupSheet: View {
           }
           Divider()
           Toggle(
-            "Apply profile · disable \(disabled.count) of \(ServiceCatalog.slimmable.count) optional services",
+            "Apply profile · disable \(disabled.count) services",
             isOn: $applyFullSlim
           )
           .accessibilityIdentifier("full-slim-services")
-          if applyFullSlim && disabled != ServiceCatalog.slimmable {
+          if applyFullSlim && !disabled.isDisjoint(with: ServiceCatalog.highRisk) {
+            HighRiskSummary(disabled: disabled).padding(.leading, 18)
+          }
+          if applyFullSlim && disabled.contains(ServiceCatalog.backgroundTransfers) {
+            BackgroundTransferWarning().padding(.leading, 18)
+          }
+          if applyFullSlim && !disabled.isSuperset(of: ServiceCatalog.slimmable) {
             let kept = ServiceCatalog.slimmable.subtracting(disabled).sorted()
             DisclosureGroup("Keep \(kept.count) optional services") {
               ForEach(kept, id: \.self) { label in
@@ -84,7 +90,7 @@ struct FullSlimCleanupSheet: View {
       .frame(minHeight: 120, idealHeight: 280, maxHeight: .infinity)
       .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
       Text(
-        "Apps, documents, photos, and app settings are kept. Only checked categories are permanently cleaned. Accessibility and UI testing services are protected. Downloads can return. Cleaning intelligence history resets personalization permanently."
+        "Apps, documents, photos, and app settings are kept. Only checked categories are permanently cleaned. Downloads can return. Cleaning intelligence history resets personalization permanently."
       )
       .font(.callout)
       .foregroundStyle(.secondary)

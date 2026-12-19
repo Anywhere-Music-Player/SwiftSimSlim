@@ -38,7 +38,9 @@ func isolatedUpstreamComparison() async throws {
   let profileJSON = try await runner.run(manifest.upstreamBinary, ["profiles", "--json"]).checked()
   let categories = try JSONDecoder().decode([SlimCategory].self, from: profileJSON.data)
   let protected = ["com.apple.accessibility.axassetsd", "com.apple.voiced"]
-  try #require(Set(categories.flatMap(\.labels)).subtracting(protected) == ServiceCatalog.slimmable)
+  // The reference binary leaves background transfers alone.
+  let sharedProfile = ServiceCatalog.slimmable.subtracting([ServiceCatalog.backgroundTransfers])
+  try #require(Set(categories.flatMap(\.labels)).subtracting(protected) == sharedProfile)
   let selection = try #require(ProcessInfo.processInfo.environment["SWIFTSIMSLIM_COMPARISON_CASE"])
   let pieces = selection.split(separator: ":").map(String.init)
   guard pieces.count == 2, let id = manifest.devices[pieces[0]],
@@ -58,7 +60,7 @@ func isolatedUpstreamComparison() async throws {
       scenario == "same-profile" || scenario == "restore-booted" || scenario == "restore-services"
     _ = try await backend.shutdown(udid: id)
     _ = try await backend.configure(
-      udid: id, desired: needsSlim ? ServiceCatalog.slimmable : [], preserveBootState: false)
+      udid: id, desired: needsSlim ? sharedProfile : [], preserveBootState: false)
     try await Task.sleep(for: .seconds(10))
     if scenario == "slim-shutdown" { _ = try await backend.shutdown(udid: id) }
     let restore = scenario == "restore-booted" || scenario == "restore-services"
@@ -78,12 +80,13 @@ func isolatedUpstreamComparison() async throws {
         ).checked()
       } else if scenario == "restore-services" {
         try await backend.applyServiceChanges(
-          preparedDevice, disable: [], enable: ServiceCatalog.slimmable.sorted())
+          preparedDevice, disable: [], enable: sharedProfile.sorted())
       } else if restore {
         _ = try await backend.restore(udid: id, preserveBootState: true)
       } else {
         _ = try await backend.slim(
-          udid: id, exceptCategories: [], keepLabels: [], preserveBootState: true)
+          udid: id, exceptCategories: [], keepLabels: [ServiceCatalog.backgroundTransfers],
+          preserveBootState: true)
       }
     } catch {
       if error is CancellationError { throw error }
@@ -100,7 +103,7 @@ func isolatedUpstreamComparison() async throws {
       let after = try await backend.find(id)
       try #require(after.state == (scenario == "slim-shutdown" ? "Shutdown" : "Booted"))
       if !after.isBooted { _ = try await backend.boot(udid: id) }
-      let desired = restore ? Set<String>() : ServiceCatalog.slimmable
+      let desired = restore ? Set<String>() : sharedProfile
       try #require(
         try await backend.disabled(after).intersection(ServiceCatalog.managed) == desired)
     }

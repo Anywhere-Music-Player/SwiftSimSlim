@@ -31,7 +31,11 @@ enum LiveServiceJobs {
     var result: [String: String] = [:]
     for label in labels.sorted() {
       try Task.checkCancellation()
-      for directory in ["System/Library/LaunchDaemons", "System/Library/LaunchAgents"] {
+      let directories =
+        label == ServiceCatalog.HighRisk.testing.rawValue
+        ? ["Developer/Library/LaunchDaemons"]
+        : ["System/Library/LaunchDaemons", "System/Library/LaunchAgents"]
+      for directory in directories {
         let path = root.appendingPathComponent(directory).appendingPathComponent(label + ".plist")
         guard DiskStore.exists(path) else { continue }
         try DiskStore.requireDescendant(root, path)
@@ -123,7 +127,7 @@ extension SwiftSimSlimBackend {
   ) async throws -> LiveServiceResult {
     let started = ContinuousClock.now
     defer { timing("live-profile-total (no reboot)", started, udid) }
-    guard desired.isSubset(of: ServiceCatalog.slimmable) else {
+    guard desired.isSubset(of: ServiceCatalog.configurable) else {
       throw SimulatorError("Profile contains services that cannot be disabled.")
     }
     let device = try await profileDevice(udid)
@@ -148,7 +152,8 @@ extension SwiftSimSlimBackend {
     let enabled = ServiceCatalog.managed.subtracting(desired)
     let toStop = desired.subtracting(original).union(desired.intersection(loaded))
     let toStart = enabled.intersection(original).union(
-      enabled.intersection(Set(paths.keys)).subtracting(loaded))
+      enabled.subtracting(ServiceCatalog.highRisk).intersection(Set(paths.keys)).subtracting(loaded)
+    )
     guard !toStop.isEmpty || !toStart.isEmpty else { return .init(restartRequired: []) }
     try Task.checkCancellation()
     try await save(ServiceStateBackup(device: device, disabled: original))

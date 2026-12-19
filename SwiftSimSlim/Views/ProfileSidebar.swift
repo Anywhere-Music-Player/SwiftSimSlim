@@ -4,7 +4,7 @@ import SwiftUI
 struct ProfileSidebar: View {
   @Environment(AppModel.self) private var model
   @Binding var mode: SlimmingMode
-  @Environment(\.openSettings) private var openSettings
+  let showSettings: (SettingsPage) -> Void
   @State private var appStorageDevice: SimulatorDevice?
   @State private var eraseDevice: SimulatorDevice?
   @State private var blackWallpaper: WallpaperCleanupSelection?
@@ -78,7 +78,7 @@ struct ProfileSidebar: View {
     VStack(alignment: .leading, spacing: 15) {
       VStack(alignment: .leading, spacing: 10) {
         HStack {
-          Text(model.effectiveKeptLabels.isEmpty ? "Maximum Slim" : "Custom profile")
+          Text(model.settings.isMaximumSlim ? "Maximum Slim" : "Custom profile")
             .font(.headline)
           Spacer()
           Text("\(model.disabledDaemonCount) / \(ServiceCatalog.slimmable.count)")
@@ -87,8 +87,7 @@ struct ProfileSidebar: View {
         ProgressView(
           value: Double(model.disabledDaemonCount), total: Double(ServiceCatalog.slimmable.count))
         Text("Optional services to disable").font(.caption).foregroundStyle(.secondary)
-        Label("Accessibility & UI testing protected", systemImage: "lock.shield")
-          .font(.callout).foregroundStyle(.secondary)
+        HighRiskSummary(disabled: model.settings.disabled).font(.callout)
         settingsButton(.compatibility, "Compatibility…")
       }
       .padding(12)
@@ -142,8 +141,7 @@ struct ProfileSidebar: View {
 
   private func settingsButton(_ page: SettingsPage, _ title: String) -> some View {
     Button {
-      model.settingsPage = page
-      openSettings()
+      showSettings(page)
     } label: {
       Label(title, systemImage: page.symbol)
     }.accessibilityIdentifier("open-settings-" + page.rawValue)

@@ -9,6 +9,12 @@ struct OptimizationSettings: Codable, Equatable, Sendable {
 
   var keptCategories: Set<String> = []
   var keptLabels: Set<String> = []
+  // Missing in older preferences. An absent selection keeps all four services enabled.
+  private var highRiskOff: Set<ServiceCatalog.HighRisk>?
+  var disabledHighRisk: Set<ServiceCatalog.HighRisk> {
+    get { highRiskOff ?? [] }
+    set { highRiskOff = newValue.isEmpty ? nil : newValue }
+  }
   var cleanup = cleanable
   var preserveBootState = true
   var stopIdleByDefault = true
@@ -37,7 +43,11 @@ struct OptimizationSettings: Codable, Equatable, Sendable {
     }
   }
 
-  var disabled: Set<String> { ServiceCatalog.slimmable.subtracting(kept) }
+  var disabled: Set<String> {
+    ServiceCatalog.slimmable.subtracting(kept).union(disabledHighRisk.map(\.rawValue))
+  }
+
+  var isMaximumSlim: Bool { kept.isEmpty && disabledHighRisk.isEmpty }
 
   // Break up a whole-category selection only if a specific exception changes.
   mutating func setLabels(_ labels: Set<String>, keep: Bool) {

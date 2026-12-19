@@ -7,7 +7,7 @@ struct SimulatorRow: View {
   let diskCleanupCategories: [DiskCleanupCategory]
   @Binding var managementSheet: SimulatorManagementSheet?
 
-  var showPreview = false
+  let previewSize: PreviewSize?
   var columns: SimulatorColumns = .regular
 
   private var isSelected: Bool { model.selectedUDIDs.contains(device.udid) }
@@ -46,8 +46,9 @@ struct SimulatorRow: View {
         .accessibilityLabel("Select \(device.name)")
 
         HStack(spacing: 10) {
-          if showPreview {
-            ScreenThumbnail(device: device, compact: true).frame(width: 35, height: 44)
+          if let previewSize {
+            ScreenThumbnail(device: device, compact: true)
+              .frame(width: previewSize.tableSize.width, height: previewSize.tableSize.height)
           } else {
             Image(systemName: "iphone")
               .font(.system(size: 19, weight: .medium))

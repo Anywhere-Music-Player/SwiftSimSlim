@@ -15,7 +15,7 @@ private struct ServiceTransition: Sendable {
 extension SwiftSimSlimBackend {
   func applyServiceChanges(_ device: RawDevice, disable: [String], enable: [String]) async throws {
     guard UUID(uuidString: device.udid) != nil,
-      Set(disable).isSubset(of: ServiceCatalog.slimmable),
+      Set(disable).isSubset(of: ServiceCatalog.configurable),
       Set(enable).isSubset(of: ServiceCatalog.managed),
       Set(disable).isDisjoint(with: enable)
     else { throw SimulatorError("Invalid service transition batch.") }

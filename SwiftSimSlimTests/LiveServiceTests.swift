@@ -260,3 +260,25 @@ private func liveProfileGuardsAndFailures(_ scenario: String) async throws {
   #expect(model.operations.entries.isEmpty)
   #expect(model.activity.allSatisfy { $0.level != .failure })
 }
+
+@Test private func highRiskLiveChangesAreReversibleAndTargeted() async throws {
+  let (fixture, fake, backend) = try liveFixture()
+  defer { fixture.remove() }
+  for service in ServiceCatalog.HighRisk.allCases {
+    let folder = service == .testing ? "Developer" : "System"
+    let path = try fixture.file("runtime/\(folder)/Library/LaunchDaemons/\(service.rawValue).plist")
+    try PropertyListSerialization.data(
+      fromPropertyList: ["Label": service.rawValue], format: .binary, options: 0
+    ).write(to: path)
+  }
+  let target = ServiceCatalog.HighRisk.testing.rawValue
+  let preview = try await backend.previewProfile(udid: fake.udid, desired: [target])
+  #expect(preview.disable == [target])
+  _ = try await backend.configureLiveWithBackup(
+    udid: fake.udid, desired: preview.desired, save: { await fake.save($0) })
+  #expect(await fake.disabled == [target, "unmanaged"])
+  _ = try await backend.configureLiveWithBackup(
+    udid: fake.udid, desired: [], save: { await fake.save($0) })
+  #expect(await fake.disabled == ["unmanaged"])
+  #expect(await fake.loaded.intersection(ServiceCatalog.highRisk) == [target])
+}

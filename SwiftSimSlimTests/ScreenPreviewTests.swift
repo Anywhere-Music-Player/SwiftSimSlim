@@ -124,6 +124,7 @@ private func sampleImage() throws -> CGImage {
       deviceSets: ["/fixture"], runner: runner, defaults: defaults, automaticallyMeasureDisk: false)
     await model.load()
     #expect(model.devices.count == 7)
+    model.settings.previewSeconds = 2
     let size = CGSize(width: 1080, height: 700)
     let host = NSHostingView(
       rootView: ContentView().environment(model).defaultAppStorage(defaults)
@@ -178,36 +179,51 @@ private func sampleImage() throws -> CGImage {
     try await Task.sleep(for: .milliseconds(400))
     #expect(await captured.ids.isEmpty)
     try snapshot("table")
-    try clickControl(trailing: 198)
+    // All three controls keep identical hit targets across layouts.
+    let checkbox: CGFloat = 222
+    let small: CGFloat = 134
+    let large: CGFloat = 106
+    let table: CGFloat = 61
+    let grid: CGFloat = 35
+    func select(_ x: CGFloat, key: String, value: String) async throws {
+      try clickControl(trailing: x)
+      try await Task.sleep(for: .milliseconds(250))
+      #expect(defaults.string(forKey: key) == value)
+    }
+    func expectStopped(after stopped: Int) async throws {
+      try await Task.sleep(for: .milliseconds(150))
+      try await Task.sleep(for: .milliseconds(2200))
+      #expect(await captured.ids.count == stopped)
+      #expect(!defaults.bool(forKey: "tableScreenPreviews"))
+    }
+    try clickControl(trailing: checkbox)
     try await waitForCaptures(after: 0)
     try snapshot("table-previews")
-    try clickControl(trailing: 198)
-    try await Task.sleep(for: .milliseconds(100))
-    let stopped = await captured.ids.count
-    try await Task.sleep(for: .milliseconds(4200))
-    #expect(await captured.ids.count == stopped)
-    try clickControl(trailing: 39)
-    try await waitForCaptures(after: stopped)
-    try snapshot("grid")
-    #expect(defaults.string(forKey: "simulatorLayout") == "Grid")
-    let small = await captured.ids.count
-    try clickControl(trailing: 131)
-    try await waitForCaptures(after: small)
+    try await select(large, key: "gridPreviewSize", value: "2×")
+    try snapshot("table-large")
+    try await select(grid, key: "simulatorLayout", value: "Grid")
     #expect(defaults.string(forKey: "gridPreviewSize") == "2×")
     try snapshot("grid-large")
-    let large = await captured.ids.count
-    try clickControl(trailing: 173)
-    try await waitForCaptures(after: large)
-    #expect(defaults.string(forKey: "gridPreviewSize") == "1×")
-    let grid = await captured.ids.count
-    try await Task.sleep(for: .milliseconds(4200))
-    #expect(await captured.ids.count > grid)
-    try clickControl(trailing: 81)
-    try await Task.sleep(for: .milliseconds(100))
-    #expect(defaults.string(forKey: "simulatorLayout") == "Table")
+    let previous = await captured.ids.count
+    try await select(small, key: "gridPreviewSize", value: "1×")
+    try await waitForCaptures(after: previous)
+    try snapshot("grid")
+    let refreshing = await captured.ids.count
+    try await Task.sleep(for: .milliseconds(2200))
+    #expect(await captured.ids.count > refreshing)
+    try clickControl(trailing: checkbox)
+    try await expectStopped(after: captured.ids.count)
+    try snapshot("grid-hidden")
+    let hidden = await captured.ids.count
+    try await select(table, key: "simulatorLayout", value: "Table")
+    #expect(await captured.ids.count == hidden)
+    try clickControl(trailing: checkbox)
+    try await waitForCaptures(after: hidden)
+    try await select(large, key: "gridPreviewSize", value: "2×")
+    try await select(small, key: "gridPreviewSize", value: "1×")
+    try clickControl(trailing: checkbox)
+    try await expectStopped(after: captured.ids.count)
     let final = await captured.ids
-    try await Task.sleep(for: .milliseconds(4200))
-    #expect(await captured.ids == final)
     #expect(Set(final) == Set(devices.prefix(2).compactMap { $0["udid"] }))
   }
 #endif

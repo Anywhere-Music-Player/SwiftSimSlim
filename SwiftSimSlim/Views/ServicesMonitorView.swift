@@ -6,10 +6,11 @@ struct ServicesMonitorView: View {
   let device: SimulatorDevice
   @State private var history = ServiceHistory()
   @State private var search = ""
-  @State private var filter = Filter.running
+  @State private var filter = Filter.managed
   @State private var error: String?
 
   private enum Filter: String, CaseIterable {
+    case managed = "Managed"
     case running = "Running"
     case remaining = "Running while disabled"
     case stopped = "Auto-stopped"
@@ -17,13 +18,16 @@ struct ServicesMonitorView: View {
   }
 
   var body: some View {
-    let rows = history.rows(stops: model.idleStops[device.udid] ?? [:])
+    let rows = history.rows(
+      stops: model.idleStops[device.udid] ?? [:], includeManaged: filter == .managed)
+    let profile = model.settings.disabled
     let visible = rows.filter { row in
       guard
         search.isEmpty || row.id.localizedCaseInsensitiveContains(search)
           || row.pid.map(String.init) == search
       else { return false }
       switch filter {
+      case .managed: return ServiceCatalog.managed.contains(row.id)
       case .running: return row.pid != nil
       case .remaining: return row.pid != nil && row.disabled
       case .stopped: return row.stopped != nil
@@ -62,7 +66,8 @@ struct ServicesMonitorView: View {
       }
       Table(visible) {
         TableColumn("Service") { row in
-          Text(row.id).lineLimit(1).truncationMode(.middle).help(row.id).textSelection(.enabled)
+          Text(ServiceCatalog.HighRisk(rawValue: row.id)?.title ?? row.id)
+            .lineLimit(1).truncationMode(.middle).help(row.id).textSelection(.enabled)
         }
         TableColumn("PID") { row in
           Text(row.pid.map(String.init) ?? "Stopped").monospacedDigit()
@@ -73,13 +78,20 @@ struct ServicesMonitorView: View {
               ?? "N/A"
           ).monospacedDigit()
         }.width(100)
-        TableColumn("Profile") { row in
-          if row.disabled {
-            Text("Disabled").foregroundStyle(row.pid == nil ? Color.secondary : Color.orange)
-          } else {
-            Text("Allowed").foregroundStyle(.secondary)
-          }
+        TableColumn("Simulator") { row in
+          Text(row.disabled ? "Off" : "On")
+            .foregroundStyle(row.disabled && row.pid != nil ? Color.orange : Color.primary)
         }.width(76)
+        TableColumn("Profile") { row in
+          if ServiceCatalog.managed.contains(row.id) {
+            let off = profile.contains(row.id)
+            Text(off ? "Off" : "On")
+              .foregroundStyle(off != row.disabled ? Color.orange : Color.secondary)
+              .help(off != row.disabled ? "Differs from this simulator" : "Matches this simulator")
+          } else {
+            Text("N/A").foregroundStyle(.secondary)
+          }
+        }.width(62)
         TableColumn("Last seen") { row in
           Text(row.lastSeen?.formatted(date: .omitted, time: .standard) ?? "N/A")
         }.width(96)
@@ -95,7 +107,7 @@ struct ServicesMonitorView: View {
         }
       }
       Text(
-        "\(visible.count) shown · Last seen tracks running processes while this window is open. Auto-stops are recorded since SwiftSimSlim started. RSS includes shared pages, so rows cannot be summed."
+        "\(visible.count) shown · Simulator shows which services are allowed now. Profile shows what will apply next. A PID means the process is running. Shared memory can appear in multiple rows."
       )
       .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }

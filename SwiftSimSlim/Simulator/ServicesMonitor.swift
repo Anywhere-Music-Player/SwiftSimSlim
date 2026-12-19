@@ -48,8 +48,11 @@ struct ServiceHistory {
     for label in sample.running.keys { seen[label] = sample.time }
   }
 
-  func rows(stops: [String: Date]) -> [Row] {
-    let labels = Set(seen.keys).union(stops.keys)
+  func rows(stops: [String: Date], includeManaged: Bool = false) -> [Row] {
+    var labels = Set(seen.keys).union(stops.keys)
+    if includeManaged, sample != nil {
+      labels.formUnion(ServiceCatalog.managed)
+    }
     return labels.map { label in
       let pid = sample?.running[label]
       return Row(

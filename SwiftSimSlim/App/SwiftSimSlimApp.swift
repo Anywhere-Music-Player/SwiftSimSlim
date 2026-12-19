@@ -54,13 +54,14 @@ struct SwiftSimSlimApp: App {
     return AppModel()
   }()
 
-  var body: some Scene {
-    mainWindow
-    Settings {
-      SettingsView().environment(model)
-    }
-    .defaultSize(width: 960, height: 680)
-    .windowResizability(.contentMinSize)
+  @State private var settingsWindow: SettingsWindowController?
+
+  var body: some Scene { mainWindow }
+
+  private func showSettings(_ page: SettingsPage? = nil) {
+    let controller = settingsWindow ?? SettingsWindowController(model: model)
+    if settingsWindow == nil { settingsWindow = controller }
+    controller.show(page)
   }
 
   private var testModeDescription: String? {
@@ -84,7 +85,7 @@ struct SwiftSimSlimApp: App {
 
   private var mainWindow: some Scene {
     Window("SwiftSimSlim", id: "swiftsimslim-main") {
-      ContentView()
+      ContentView(showSettings: { showSettings($0) })
         .safeAreaInset(edge: .bottom, spacing: 0) {
           if let testModeDescription {
             Text(testModeDescription)
@@ -103,6 +104,11 @@ struct SwiftSimSlimApp: App {
     .windowStyle(.titleBar)
     .windowToolbarStyle(.unified(showsTitle: false))
     .commands {
+      SidebarCommands()
+      CommandGroup(replacing: .appSettings) {
+        Button("Settings…") { showSettings() }
+          .keyboardShortcut(",", modifiers: .command)
+      }
       CommandMenu("Simulator") {
         Button("Full Slim & Clean…") { model.requestsFullSlimAndClean = true }
           .disabled(!model.canOperateOnSelection)

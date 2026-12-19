@@ -61,70 +61,52 @@ struct MemorySettingsView: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      VStack(alignment: .leading, spacing: 5) {
-        HStack {
-          Text("Services to keep")
-            .font(.headline)
-          Spacer()
-          Menu {
+    VStack(spacing: 0) {
+      VStack(alignment: .leading, spacing: 10) {
+        HStack(spacing: 12) {
+          SidebarServiceSearch(text: $serviceSearchText)
+          Menu("Profile Files") {
             Button("Import Profile…") { chooseProfile(importing: true) }
             Button("Export Profile…") { chooseProfile(importing: false) }
-          } label: {
-            Label("Profile Files", systemImage: "doc")
-          }
-          .menuStyle(.borderlessButton)
-          .fixedSize()
-          .disabled(model.categories.isEmpty)
+          }.fixedSize()
           Button("Maximum Slim") { reset = true }
-            .buttonStyle(.plain)
-            .foregroundStyle(.tint)
-            .disabled(
-              (model.keptCategoryIDs.isEmpty && model.keptServiceLabels.isEmpty))
+            .disabled(model.settings.isMaximumSlim)
         }
-        Text(
-          "Turn on services your tests need. Both Slim and Full Slim & Clean honor these choices. RAM estimates may overlap."
-        )
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
+        HStack {
+          Text("Optional services").font(.headline)
+          Spacer()
+          Text("\(model.disabledDaemonCount) of \(ServiceCatalog.slimmable.count) to disable")
+            .monospacedDigit().foregroundStyle(.secondary)
+        }
+        ServiceProfileGuide(hint: "Manage high-risk services in Compatibility.")
       }
-
-      SidebarServiceSearch(text: $serviceSearchText)
-      Label(
-        "\(model.disabledDaemonCount) optional services to disable · Accessibility and UI testing protected",
-        systemImage: "lock.shield"
-      )
-      .font(.callout).foregroundStyle(.secondary)
-      ScrollView {
-        VStack(alignment: .leading, spacing: 8) {
-          ForEach(filteredMemoryCategories) { category in
-            CategoryToggle(
-              category: category,
-              serviceQuery: serviceSearchText
+      .padding(.horizontal, 20).padding(.top, 14)
+      .fixedSize(horizontal: false, vertical: true)
+      let matches = filteredMemoryCategories
+      if matches.isEmpty {
+        ContentUnavailableView.search(text: serviceSearchText)
+      } else {
+        Form {
+          Section {
+            ForEach(matches) { category in
+              CategoryToggle(category: category, serviceQuery: serviceSearchText)
+            }
+          } footer: {
+            Text(
+              "RAM estimates can overlap. Expand a category for its impact and individual services."
             )
           }
-
-          if !serviceSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && filteredMemoryCategories.isEmpty
-          {
-            Text("No services match \u{201c}\(serviceSearchText)\u{201d}")
-              .font(.subheadline)
-              .foregroundStyle(.secondary)
-              .frame(maxWidth: .infinity, minHeight: 72)
-          }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-
+        .formStyle(.grouped)
+        .frame(minHeight: 0, maxHeight: .infinity)
       }
     }
-    .padding(18)
     .confirmationDialog("Remove all optional service exceptions?", isPresented: $reset) {
       Button("Use Maximum Slim", role: .destructive) { model.resetProfile() }
       Button("Cancel", role: .cancel) {}
     } message: {
       Text(
-        "This resets Memory and Compatibility choices for future operations. Protected services stay available."
+        "This resets Memory and Compatibility for future operations. High-risk services will be enabled."
       )
     }
     .alert(
@@ -176,6 +158,7 @@ private struct CategoryToggle: View {
   let category: SlimCategory
   let serviceQuery: String
   @State private var isExpanded = false
+  @State private var searchExpanded = true
 
   private var isKeptEnabled: Binding<Bool> {
     Binding(
@@ -185,11 +168,7 @@ private struct CategoryToggle: View {
   }
 
   private var showsServices: Bool {
-    isExpanded || !normalizedQuery.isEmpty
-  }
-
-  private var serviceCount: Int {
-    category.labels.count + category.alwaysEnabledServices.count
+    normalizedQuery.isEmpty ? isExpanded : searchExpanded
   }
 
   private var normalizedQuery: String {
@@ -222,86 +201,51 @@ private struct CategoryToggle: View {
   }
 
   var body: some View {
+    let kept = category.labels.filter(model.serviceIsKept).count
     VStack(alignment: .leading, spacing: 8) {
-      HStack(alignment: .top, spacing: 10) {
+      HStack(spacing: 14) {
         Button {
-          withAnimation(.easeInOut(duration: 0.16)) {
+          if normalizedQuery.isEmpty {
             isExpanded.toggle()
+          } else {
+            searchExpanded.toggle()
           }
         } label: {
-          HStack(alignment: .firstTextBaseline, spacing: 7) {
+          HStack(spacing: 9) {
             Image(systemName: showsServices ? "chevron.down" : "chevron.right")
-              .font(.caption2.weight(.bold))
-              .foregroundStyle(.secondary)
-              .frame(width: 9)
-
-            Text(category.name)
-              .font(.headline)
-              .fixedSize(horizontal: false, vertical: true)
-
-            Text("\(serviceCount)")
-              .font(.caption2.monospacedDigit())
-              .foregroundStyle(.secondary)
-              .padding(.horizontal, 5)
-              .padding(.vertical, 1)
-              .background(.quaternary, in: Capsule())
-          }
+              .font(.caption.weight(.semibold)).frame(width: 10).foregroundStyle(.secondary)
+            Text(category.name).fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
+            if kept > 0 && kept < category.labels.count {
+              Text("\(kept) kept").font(.caption).foregroundStyle(.tint)
+            }
+            Spacer(minLength: 0)
+          }.contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityValue(showsServices ? "Expanded" : "Collapsed")
         .help(showsServices ? "Hide individual services" : "Show individual services")
-
-        Spacer(minLength: 4)
-
+        category.risk.badge
+        Text("~\(category.approxMemoryMB) MB").monospacedDigit()
+          .foregroundStyle(.secondary).help(category.approximateMemoryText)
         Toggle("Keep \(category.name) enabled", isOn: isKeptEnabled)
-          .labelsHidden()
-          .toggleStyle(.switch)
-          .padding(.top, 1)
-          .help("Keep all controllable services in \(category.name) enabled")
+          .labelsHidden().toggleStyle(.switch).tint(category.risk.color)
       }
-
-      HStack {
-        Text(
-          ["siri", "search", "telemetry", "photos", "mdm"].contains(category.id)
-            ? "Usually safe to disable" : "Keep if your app uses this feature"
-        )
-        .font(.callout).foregroundStyle(.secondary)
-        Spacer()
-        Text(
-          "\(category.labels.filter(model.serviceIsKept).count) of \(category.labels.count) kept"
-        )
-        .font(.caption).foregroundStyle(.secondary)
-        Label(category.approximateMemoryText, systemImage: "memorychip")
-          .font(.caption.weight(.semibold))
-          .foregroundStyle(.blue)
-          .padding(.horizontal, 7)
-          .padding(.vertical, 3)
-          .background(Color.blue.opacity(0.1), in: Capsule())
-          .help(category.approximateMemoryText)
-      }
-
-      Text(category.downside)
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
-
       if showsServices {
-        Divider()
-
         VStack(alignment: .leading, spacing: 6) {
+          Text(category.downside)
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
           ForEach(visibleLabels, id: \.self) { label in
             ServiceToggle(label: label, category: category)
           }
-
           ForEach(visibleAlwaysEnabledServices) { service in
             AlwaysEnabledServiceRow(service: service)
           }
         }
-        .transition(.opacity.combined(with: .move(edge: .top)))
+        .padding(.leading, 19)
+        .padding(.bottom, 6)
       }
-    }
-    .padding(10)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
+    }.padding(.vertical, 2)
+      .onChange(of: normalizedQuery) { searchExpanded = true }
   }
 }
 
@@ -340,7 +284,8 @@ private struct ServiceToggle: View {
       Toggle("Keep \(label) enabled", isOn: isKeptEnabled)
         .labelsHidden()
         .toggleStyle(.switch)
-        .controlSize(.mini)
+        .tint(category.risk.color)
+        .controlSize(.small)
     }
     .padding(.horizontal, 8)
     .padding(.vertical, 6)
@@ -370,7 +315,7 @@ private struct AlwaysEnabledServiceRow: View {
 
       Spacer(minLength: 4)
 
-      Text("Always on")
+      Text("Required")
         .font(.caption2.weight(.semibold))
         .foregroundStyle(.blue)
         .padding(.horizontal, 6)
