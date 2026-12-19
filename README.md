@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/images/swiftsimslim-icon.png?v=ccff5f58" alt="SwiftSimSlim app icon with iPhone and green RAM on a blue grid" width="144" height="144">
+  <img src="docs/images/swiftsimslim-icon.png?v=61ad3b3f" alt="SwiftSimSlim icon with a white phone outline and RAM module on blue" width="144" height="144">
   <h1>SwiftSimSlim</h1>
   <p>Reduce the RAM used by iOS simulators, reclaim disk space, and see running devices side by side.</p>
   <p>

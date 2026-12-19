@@ -6,31 +6,13 @@
     {
       "layers": [
         {
-          "image-name": "RAM.png",
-          "name": "Green RAM",
-          "position": {
-            "scale": 1.08,
-            "translation-in-points": [
-              0,
-              -47
-            ]
-          }
-        },
-        {
-          "image-name": "Phone.svg",
-          "name": "iPhone template",
-          "position": {
-            "scale": 1.2,
-            "translation-in-points": [
-              0,
-              0
-            ]
-          }
+          "image-name": "SimulatorRAM.svg",
+          "name": "Simulator and RAM"
         }
       ],
       "shadow": {
         "kind": "neutral",
-        "opacity": 0.5
+        "opacity": 0
       },
       "translucency": {
         "enabled": false,
@@ -40,8 +22,8 @@
     {
       "layers": [
         {
-          "image-name": "Blueprint.svg",
-          "name": "Blue grid background"
+          "image-name": "Blue.svg",
+          "name": "Blue gradient"
         }
       ],
       "shadow": {

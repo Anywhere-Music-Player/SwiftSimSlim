@@ -1,4 +1,4 @@
-Phone.svg adapts the iPhone frame geometry from liquidframe.
+The former app icon used Phone.svg, adapted from liquidframe.
 Source: https://github.com/CVERInc/liquidframe
 Source file: liquidframe.css
 Frame, bezel, screen, button and Dynamic Island dimensions are preserved
