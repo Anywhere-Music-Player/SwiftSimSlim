@@ -91,26 +91,35 @@ struct HighRiskSummary: View {
   }
 }
 
+struct ServiceStateBadge: View {
+  let isOn: Bool
+
+  var body: some View {
+    let color: Color = isOn ? .green : .red
+    Text(isOn ? "On" : "Off").font(.callout.bold())
+      .frame(width: 36)
+      .padding(.vertical, 2)
+      .foregroundStyle(color)
+      .background(color.opacity(0.12), in: Capsule())
+  }
+}
+
 struct ServiceProfileGuide: View {
   let hint: String
 
   var body: some View {
     VStack(alignment: .leading, spacing: 5) {
-      row("On", color: .green, detail: "Allows the service to run.")
-      row("Off", color: .secondary, detail: "Disables the service when you apply the profile.")
+      row(isOn: true, detail: "Allows the service to run.")
+      row(isOn: false, detail: "Disables the service when you apply the profile.")
       Text(hint).font(.callout).foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 
-  private func row(_ title: String, color: Color, detail: String) -> some View {
+  private func row(isOn: Bool, detail: String) -> some View {
     HStack(alignment: .firstTextBaseline, spacing: 7) {
-      Text(title).font(.callout.bold())
-        .frame(width: 36)
-        .padding(.vertical, 2)
-        .foregroundStyle(color)
-        .background(color.opacity(0.12), in: Capsule())
+      ServiceStateBadge(isOn: isOn)
       Text("–").foregroundStyle(.secondary).accessibilityHidden(true)
       Text(detail).fixedSize(horizontal: false, vertical: true)
     }

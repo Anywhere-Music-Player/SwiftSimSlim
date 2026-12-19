@@ -8,10 +8,10 @@
 
 You need a Mac with Xcode and its simulator tools, plus an installed iOS Simulator runtime. **Persistent slimming requires iOS 18.5 or later.** The release was built with Xcode 27.3 and uses its JSON project format. See the [verification matrix](development.md#safety-and-test-matrix) for the recorded environment and its limits.
 
-Download the [26.3 source archive](https://github.com/Anywhere-Music-Player/SwiftSimSlim/archive/refs/tags/26.3.zip) or check out the release with Git.
+Download the [26.3.1 source archive](https://github.com/Anywhere-Music-Player/SwiftSimSlim/archive/refs/tags/26.3.1.zip) or check out the release with Git.
 
 ```sh
-git clone --branch 26.3 https://github.com/Anywhere-Music-Player/SwiftSimSlim.git
+git clone --branch 26.3.1 https://github.com/Anywhere-Music-Player/SwiftSimSlim.git
 cd SwiftSimSlim
 open SwiftSimSlim.xcodeproj
 ```

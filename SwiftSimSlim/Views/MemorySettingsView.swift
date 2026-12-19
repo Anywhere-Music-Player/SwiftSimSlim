@@ -228,7 +228,7 @@ private struct CategoryToggle: View {
         Text("~\(category.approxMemoryMB) MB").monospacedDigit()
           .foregroundStyle(.secondary).help(category.approximateMemoryText)
         Toggle("Keep \(category.name) enabled", isOn: isKeptEnabled)
-          .labelsHidden().toggleStyle(.switch).tint(category.risk.color)
+          .labelsHidden().toggleStyle(.switch).tint(.green)
       }
       if showsServices {
         VStack(alignment: .leading, spacing: 6) {
@@ -284,7 +284,7 @@ private struct ServiceToggle: View {
       Toggle("Keep \(label) enabled", isOn: isKeptEnabled)
         .labelsHidden()
         .toggleStyle(.switch)
-        .tint(category.risk.color)
+        .tint(.green)
         .controlSize(.small)
     }
     .padding(.horizontal, 8)

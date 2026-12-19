@@ -177,7 +177,14 @@ struct SettingsPageView: View {
             .accessibilityIdentifier("keep-" + service.rawValue)
           }
         } header: {
-          riskHeading(.high, "Recommended on for UI tests and accessibility")
+          riskHeading(.high) {
+            HStack(spacing: 4) {
+              Text("Recommended")
+              ServiceStateBadge(isOn: true)
+              Text("for UI tests and accessibility")
+            }
+            .accessibilityElement(children: .combine)
+          }
         }
         Section {
           feature(
@@ -200,23 +207,23 @@ struct SettingsPageView: View {
             categorySwitch(category)
           }
         } header: {
-          riskHeading(.medium, "Keep if your app uses these features")
+          riskHeading(.medium) { Text("Keep if your app uses these features") }
         }
         Section {
           ForEach(model.categories.filter { $0.risk == .low }) { category in
             categorySwitch(category)
           }
         } header: {
-          riskHeading(.low, "Usually optional for UI tests")
+          riskHeading(.low) { Text("Usually optional for UI tests") }
         }
       }
     }
   }
 
-  private func riskHeading(_ risk: ServiceRisk, _ title: String) -> some View {
+  private func riskHeading(_ risk: ServiceRisk, @ViewBuilder detail: () -> some View) -> some View {
     HStack(spacing: 10) {
       Label(risk.rawValue, systemImage: risk.symbol).foregroundStyle(risk.color)
-      Text(title).font(.callout).foregroundStyle(.secondary)
+      detail().font(.callout).foregroundStyle(.secondary)
     }
   }
 
@@ -233,12 +240,12 @@ struct SettingsPageView: View {
         Spacer(minLength: 8)
         Text(enabled.wrappedValue ? "On" : "Off")
           .font(.callout.weight(.medium))
-          .foregroundStyle(enabled.wrappedValue ? risk.color : .secondary)
+          .foregroundStyle(enabled.wrappedValue ? Color.green : Color.red)
           .frame(width: 28, alignment: .trailing)
           .accessibilityHidden(true)
       }
     }
-    .tint(risk.color)
+    .tint(.green)
   }
 
   private func categorySwitch(_ category: SlimCategory) -> some View {
