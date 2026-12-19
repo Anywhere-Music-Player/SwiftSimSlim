@@ -1,12 +1,28 @@
-# <img src="docs/images/swiftsimslim-icon.webp" width="42" alt=""> SwiftSimSlim
+<h1 align="center">
+  <img src="docs/images/swiftsimslim-icon.webp" width="88" height="88" alt=""><br>
+  SwiftSimSlim
+</h1>
 
-Free up RAM and disk space on your Mac while testing across multiple iOS simulators.
+<p align="center">
+  <strong>Reduce RAM and disk usage for iOS simulators on your Mac.</strong><br>
+  Compare running simulators side by side, choose which services to keep and clear cached files.
+</p>
 
-[Quick start](#quick-start) · [User guide](docs/guide.md) · [Releases](https://github.com/Anywhere-Music-Player/SwiftSimSlim/releases) · [Report an issue](https://github.com/Anywhere-Music-Player/SwiftSimSlim/issues)
+<p align="center">
+  <strong><a href="#quick-start">Quick start</a></strong> ·
+  <a href="docs/guide.md">User guide</a> ·
+  <a href="https://github.com/Anywhere-Music-Player/SwiftSimSlim/releases">Releases</a> ·
+  <a href="https://github.com/Anywhere-Music-Player/SwiftSimSlim/issues">Report an issue</a>
+</p>
 
-[![SwiftSimSlim showing the Memory Use sidebar, preview controls and five demo simulators](docs/images/swiftsimslim-table-previews.webp)](docs/images/swiftsimslim-table-previews.webp)
+<p align="center">
+  <a href="docs/images/swiftsimslim-table-previews.webp"><img src="docs/images/swiftsimslim-table-previews.webp" width="880" alt="SwiftSimSlim showing the Memory Use sidebar, preview controls and five demo simulators"></a>
+</p>
 
-Switch between Table and [Grid](docs/guide.md#simulator-previews) to see running devices side by side. Turn off **Show Previews** to stop screen capture. The devices, screens and readings shown here are examples.
+<p align="center">
+  Switch between Table and <a href="docs/guide.md#simulator-previews">Grid</a>. Turn off <strong>Show Previews</strong> to stop screen capture.<br>
+  <em>Demo devices with sample screens and readings.</em>
+</p>
 
 <a id="settings"></a>
 
