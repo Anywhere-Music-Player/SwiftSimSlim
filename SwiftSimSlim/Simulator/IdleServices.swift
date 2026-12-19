@@ -9,14 +9,16 @@ struct IdleServices {
   private var since: [Job: ContinuousClock.Instant] = [:]
   private var previous: ContinuousClock.Instant?
 
-  mutating func observe(_ idle: Set<Job>, at now: ContinuousClock.Instant) -> [Job] {
+  mutating func observe(
+    _ idle: Set<Job>, at now: ContinuousClock.Instant, delay: Duration = .seconds(30)
+  ) -> [Job] {
     // A suspended Mac or a blocked probe is not evidence of continuous inactivity.
     if let previous, previous.duration(to: now) > .seconds(25) { since.removeAll() }
     previous = now
     since = since.filter { idle.contains($0.key) }
     var due: [Job] = []
     for job in idle {
-      if let start = since[job], start.duration(to: now) >= .seconds(30) {
+      if let start = since[job], start.duration(to: now) >= delay {
         due.append(job)
         since.removeValue(forKey: job)
       } else if since[job] == nil {

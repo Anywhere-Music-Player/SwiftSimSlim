@@ -6,8 +6,8 @@ import Observation
 @Observable
 final class AppModel {
   private(set) var devices: [SimulatorDevice] = []
-  private(set) var categories: [SlimCategory] = []
-  private(set) var diskCleanupCategories: [DiskCleanupCategory] = []
+  let categories = ServiceCatalog.categories
+  let diskCleanupCategories = DiskStore.categories
   private(set) var appStorageSnapshots: [String: SimulatorAppStorage] = [:]
   private(set) var appStorageErrors: [String: String] = [:]
   private(set) var diskCleanupPlans: [String: SimulatorDiskCleanupPlan] = [:]
@@ -48,10 +48,26 @@ final class AppModel {
   private(set) var isRefreshing = false
   private(set) var lastUpdated: Date?
   var selectedUDIDs: Set<String> = []
-  var keptCategoryIDs: Set<String> = []
-  var keptServiceLabels: Set<String> = []
-  var selectedDiskCleanupCategoryIDs: Set<String> = []
-  var preserveBootState = true
+  var settingsPage = SettingsPage.general
+  var settings: OptimizationSettings {
+    didSet { settings.save(to: defaults) }
+  }
+  var keptCategoryIDs: Set<String> {
+    get { settings.keptCategories }
+    set { settings.keptCategories = newValue }
+  }
+  var keptServiceLabels: Set<String> {
+    get { settings.keptLabels }
+    set { settings.keptLabels = newValue }
+  }
+  var selectedDiskCleanupCategoryIDs: Set<String> {
+    get { settings.cleanup }
+    set { settings.cleanup = newValue }
+  }
+  var preserveBootState: Bool {
+    get { settings.preserveBootState }
+    set { settings.preserveBootState = newValue }
+  }
   var requestsFullSlimAndClean = false
   var presentedError: PresentedError?
   var serviceBackupExport: ServiceBackupExport?
@@ -81,7 +97,8 @@ final class AppModel {
 
   func prefersIdleMonitoring(_ device: SimulatorDevice) -> Bool {
     guard let set = device.deviceSet else { return false }
-    return idleOptOut[device.udid] != set
+    return monitorsIdleServices(device)
+      || (settings.stopIdleByDefault && idleOptOut[device.udid] != set)
   }
 
   func setIdleMonitoring(_ enabled: Bool, for device: SimulatorDevice) {
@@ -98,7 +115,7 @@ final class AppModel {
       cloneID != source.udid
     else { return }
     idleDevices[cloneID] = monitorsIdleServices(source) ? set : nil
-    idleOptOut[cloneID] = prefersIdleMonitoring(source) ? nil : set
+    idleOptOut[cloneID] = idleOptOut[source.udid] == set ? set : nil
     defaults.set(idleDevices, forKey: Self.idleKey)
     defaults.set(idleOptOut, forKey: Self.idleOptOutKey)
   }
@@ -127,7 +144,8 @@ final class AppModel {
               continue
             }
             let idle = try await backend.idleJobs(for: current)
-            for job in tracker.observe(idle, at: .now) {
+            guard let delay = self?.settings.idleSeconds else { return }
+            for job in tracker.observe(idle, at: .now, delay: .seconds(delay)) {
               try Task.checkCancellation()
               guard self?.isOperating(device) == false else { break }
               if try await backend.stopIdleJob(job, device: current) {
@@ -161,6 +179,7 @@ final class AppModel {
     }
   ) {
     self.defaults = defaults
+    settings = OptimizationSettings.load(from: defaults)
     idleOptOut = defaults.dictionary(forKey: Self.idleOptOutKey) as? [String: String] ?? [:]
     idleDevices = defaults.dictionary(forKey: Self.idleKey) as? [String: String] ?? [:]
     self.backupStore = backupStore
@@ -214,10 +233,9 @@ final class AppModel {
       diskPlan: SimulatorDiskCleanupPlan? = nil,
       cleanupResult: SimulatorDiskCleanupResult? = nil
     ) -> AppModel {
-      let model = AppModel(deviceSets: [])
+      let model = AppModel(
+        deviceSets: [], defaults: UserDefaults(suiteName: "SwiftSimSlim.Preview")!)
       model.hasLoaded = true
-      model.categories = ServiceCatalog.categories
-      model.diskCleanupCategories = DiskStore.categories
       model.devices = [
         .init(
           udid: "00000000-0000-0000-0000-000000000001", name: "iPhone 17 Pro", state: "Booted",
@@ -378,18 +396,8 @@ final class AppModel {
     return running > 0 ? "\(running) running" : "Refreshing…"
   }
 
-  /// Labels kept enabled by a kept category or an individual keep. Categories
-  /// may share labels, so a shared label is kept when any of its categories is.
-  var effectiveKeptLabels: Set<String> {
-    categories.reduce(into: keptServiceLabels) { kept, category in
-      if categoryIsKept(category) { kept.formUnion(category.labels) }
-    }
-  }
-
-  var disabledDaemonCount: Int {
-    let allLabels = categories.reduce(into: Set<String>()) { $0.formUnion($1.labels) }
-    return allLabels.subtracting(effectiveKeptLabels).count
-  }
+  var effectiveKeptLabels: Set<String> { settings.kept }
+  var disabledDaemonCount: Int { settings.disabled.count }
 
   var bootedCount: Int { devices.filter(\.isBooted).count }
   var selectionCount: Int { selectedUDIDs.count }
@@ -458,10 +466,10 @@ final class AppModel {
   func load() async {
     guard !hasLoaded else { return }
     hasLoaded = true
-    await refresh(includeCategories: true)
+    await refresh()
   }
 
-  func refresh(includeCategories: Bool = false) async {
+  func refresh() async {
     guard let backend else { return }
     guard !isRefreshing else {
       refreshRequested = true
@@ -469,12 +477,6 @@ final class AppModel {
     }
     isRefreshing = true
     defer { isRefreshing = false }
-    if includeCategories || categories.isEmpty {
-      categories = ServiceCatalog.categories
-      diskCleanupCategories = DiskStore.categories
-      selectedDiskCleanupCategoryIDs = Set(
-        diskCleanupCategories.filter(\.defaultSelected).map(\.id))
-    }
     repeat {
       refreshRequested = false
       let revision = operationRevision
@@ -592,9 +594,8 @@ final class AppModel {
   func setCategory(_ category: SlimCategory, keptEnabled: Bool) {
     if keptEnabled {
       keptCategoryIDs.insert(category.id)
-      keptServiceLabels.subtract(category.labels)
-    } else {
-      keptCategoryIDs.remove(category.id)
+    } else if keptCategoryIDs.remove(category.id) == nil {
+      // A category may also be on because its labels were selected individually.
       keptServiceLabels.subtract(category.labels)
     }
   }
@@ -610,20 +611,7 @@ final class AppModel {
 
   func setService(_ label: String, in category: SlimCategory, keptEnabled: Bool) {
     guard category.labels.contains(label) else { return }
-
-    if keptEnabled {
-      keptServiceLabels.insert(label)
-      if category.labels.allSatisfy({ keptServiceLabels.contains($0) }) {
-        keptCategoryIDs.insert(category.id)
-        keptServiceLabels.subtract(category.labels)
-      }
-      return
-    }
-
-    if keptCategoryIDs.remove(category.id) != nil {
-      keptServiceLabels.formUnion(category.labels)
-    }
-    keptServiceLabels.remove(label)
+    settings.setLabels([label], keep: keptEnabled)
   }
 
   func resetProfile() {
@@ -694,12 +682,13 @@ final class AppModel {
   }
 
   func fullSlimAndClean(
-    _ devices: [SimulatorDevice], preserveBootState: Bool, applyFullSlim: Bool,
+    _ devices: [SimulatorDevice], preserveBootState: Bool, disabledServices: Set<String>?,
     categories: Set<String>, stopIdle: Bool
   ) async {
     await run(
       .fullSlimAndClean(
-        applyFullSlim: applyFullSlim, categories: categories, preserveBootState: preserveBootState,
+        disabledServices: disabledServices, categories: categories,
+        preserveBootState: preserveBootState,
         stopIdle: stopIdle),
       on: devices)
   }
@@ -906,18 +895,18 @@ final class AppModel {
         diskCleanupResults[device.udid] = result
         removeCachedDisabled(for: device.udid)
         record(.success, "\(device.name): wallpapers disabled; removed \(result.reclaimedText)")
-      case .fullSlimAndClean(let applyFullSlim, let categories, let preserve, _):
+      case .fullSlimAndClean(let disabled, let categories, let preserve, _):
         let store = backupStore
         let result = try await backend.fullSlimAndClean(
           udid: device.udid, preserveBootState: preserve,
-          applyFullSlim: applyFullSlim, categoryIDs: categories,
+          disabledServices: disabled, categoryIDs: categories,
           save: { try await store.save($0) })
-        if applyFullSlim {
+        if let disabled {
           serviceRestartRequired.removeValue(forKey: device.udid)
-          setCachedDisabled(ServiceCatalog.slimmable.count, for: device.udid)
+          setCachedDisabled(disabled.count, for: device.udid)
         }
         diskCleanupResults[device.udid] = result
-        let summary = applyFullSlim ? "Full Slim applied; " : ""
+        let summary = disabled != nil ? "Service profile applied. " : ""
         record(.success, "\(device.name): \(summary)reclaimed \(result.reclaimedText)")
       case .clean(let categories, let preserve):
         let result = try await backend.cleanDisk(
@@ -984,9 +973,11 @@ final class AppModel {
         record(.success, "\(device.name): \(ticket.action.title) Done")
       }
       switch ticket.action {
-      case .fullSlimAndClean(true, _, _, let stopIdle): setIdleMonitoring(stopIdle, for: device)
+      case .fullSlimAndClean(let disabled?, _, _, let stopIdle)
+      where disabled == ServiceCatalog.slimmable:
+        setIdleMonitoring(stopIdle, for: device)
       case .slim(let profile) where profile.disabledCount == ServiceCatalog.slimmable.count: break
-      case .restore, .restoreSaved, .erase, .delete, .slim:
+      case .restore, .restoreSaved, .erase, .delete, .slim, .fullSlimAndClean(.some, _, _, _):
         idleDevices.removeValue(forKey: device.udid)
         defaults.set(idleDevices, forKey: Self.idleKey)
         if ticket.action == .erase || ticket.action == .delete {

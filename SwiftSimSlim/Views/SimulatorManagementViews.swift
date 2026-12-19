@@ -511,7 +511,7 @@ struct DiskCleanupConfirmationSheet: View {
         )
         .font(.subheadline.weight(.semibold))
         Text(
-          "Deleted caches, logs, and temporary history do not come back. Downloaded language data may return when a feature needs it. Erase is only a way to create a usable fresh simulator if cleanup causes trouble; it also removes every remaining app, setting, and user-data container."
+          "Cleaning intelligence history permanently resets personalization. Logs and temporary files cannot be recovered. iOS may download models again. Erase removes all apps and user data."
         )
         .font(.caption)
         .foregroundStyle(.secondary)

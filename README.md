@@ -44,9 +44,9 @@ The readings overlap. Use **Resident RAM** for a before-and-after comparison, or
 
 ## Highlights from the 26.2 series
 
-- **Grid** shows the screens of several running simulators side by side. Visible screens refresh every four seconds, with up to four captures at once. Shutdown devices have a placeholder.
+- **Grid** shows the screens of several running simulators side by side. Visible screens refresh every four seconds by default, with up to four captures at once. Shutdown devices have a placeholder.
 - **Table** keeps the service state, disk size, and RAM columns in view. Turn on **Show Previews** for a miniature screen in each row. Turn it off to stop screen capture in the table.
-- **Services to keep → Profile Files** imports and exports service selections as JSON compatible with the upstream CLI. Import a profile, review the selected services, then apply it with **Slim**.
+- **Settings → Memory → Profile Files** imports and exports service selections as JSON compatible with the upstream CLI. Import a profile, review the selected services, then apply it with **Slim**.
 - When an orange triangle appears next to **Resident RAM**, click it to see why macOS may keep private copies of library pages. If optional services are still enabled, **Review Optional Services…** previews changes for that simulator. A fully slim device shows that all managed optional services are already disabled. [RAM warning release notes](docs/releases/26.2.1.md)
 
 <p align="center">
@@ -54,6 +54,17 @@ The readings overlap. Use **Resident RAM** for a before-and-after comparison, or
 </p>
 
 The grid and table above show the native SwiftUI views with a sample device list and screen captures from iOS 27.3 simulators. [26.2 release notes](docs/releases/26.2.md)
+
+## ⚙️ Settings
+
+Open **SwiftSimSlim → Settings** with **⌘,** or use the shortcuts at the bottom of the main sidebar. Changes are saved locally. Changing a service or cleanup switch does not run an operation.
+
+- **General** controls boot state and restores defaults. Resetting defaults keeps per-device idle preferences and saved recovery points.
+- **Memory** starts at **Maximum Slim**. Turn on categories or individual services to keep them available. Search by label or description. Estimated RAM values can overlap.
+- **Compatibility** offers shortcuts for push notifications, StoreKit, widgets and iCloud. These switches edit the Memory profile. Accessibility and UI testing infrastructure stay protected even at Maximum Slim. Tests that depend on other features still need those services.
+- **Disk Cleanup** starts with every supported category selected. **Routine Only** selects caches, logs and temporary files. Changes also appear in the Disk Size sidebar. Check the consequences of removing downloads and personalization history before confirming.
+- **Automation** sets the default for new idle checks and the minimum idle time. Existing per-device choices take precedence.
+- **Appearance** controls table and grid layouts, preview size and refresh interval. **About** shows the build version and release links.
 
 ## Other tools
 
@@ -189,7 +200,7 @@ Keeping **Widgets & Wallpaper** also keeps `linkd` available for interactive wid
 
 **Accessibility and UI testing.** Full Slim leaves VoiceOver, AccessibilityUIServer and testmanagerd alone. It keeps `voiced` and `axassetsd` enabled, repairing old overrides when you apply a profile. Disk cleanup preserves accessibility voices and text-to-speech models. Keep any other services your test needs, such as push, widgets or StoreKit.
 
-If Services Monitor warns about disabled voice services, open **Memory Use → Service State → Preview Service Changes**. Review all changes, including the entries to enable `voiced` and `axassetsd`, before applying the profile. For new voice downloads, also keep `mobileassetd` in **Other Background Services**.
+If Services Monitor warns about disabled voice services, open **Memory Use → Service State → Preview Service Changes**. Review all changes, including the entries to enable `voiced` and `axassetsd`, before applying the profile. For new voice downloads, turn on **Settings → Compatibility → New voice downloads** to keep `mobileassetd`.
 
 **Device Management** covers three declarative management and managed-asset services. **Other Background Services** includes App Clips, following [upstream #66](https://github.com/MobAI-App/simslim/pull/66). Full Slim disables these four services. Keep them if you test those features. Core `profiled` and `mdmd` services remain outside the allowlist.
 
@@ -203,7 +214,7 @@ The app saves the current service state before changing anything, then loads or 
 
 If an enabled job cannot load in the current boot session, its label appears in an expandable warning beside the simulator. **Restart Simulator** is a separate, explicit action; the live operation never restarts automatically. A failed or cancelled operation can leave partial service changes; **Restore Saved State** uses the existing restart-based recovery path.
 
-This applies the complete profile shown in the preview, including shared-service dependencies implied by the retained categories. Use Profile Files in the sidebar to save the selection for the upstream CLI. Restart-free application still takes time for service commands; no speedup is claimed until measured on a real runtime. Build and synthetic tests are separate from live and visual acceptance.
+This applies the complete profile shown in the preview, including shared-service dependencies implied by the retained categories. Use Profile Files under Settings → Memory to save the selection for the upstream CLI. Restart-free application still takes time for service commands; no speedup is claimed until measured on a real runtime. Build and synthetic tests are separate from live and visual acceptance.
 
 ## Disk analysis and cleanup
 
@@ -211,7 +222,7 @@ Switch to **Disk Size** and select one or more simulators. The **Disk Cleanup** 
 
 The total covers the entire simulator data directory. Cleanup categories and **Retained Storage** account for that total without counting the same path in multiple buckets. Retained storage includes installed apps and support data, Documents, user media, wallpaper originals/settings, other system assets, and remaining durable system data. Shared iOS runtimes are separate. Sizes use allocated blocks; APFS sharing and files changing during analysis mean this is not a guarantee of reclaimed space.
 
-Routine cleanup selects caches, logs, and temporary files. Additional categories are opt-in:
+Choose **Routine Only** in **Settings → Disk Cleanup** for caches, logs and temporary files. The default selection also includes these categories.
 
 | Category | Effect |
 | --- | --- |
@@ -233,11 +244,11 @@ Analysis runs off the main actor and reports progress in the disk-size column. C
 
 ## Full Slim & Clean
 
-Click **Full Slim & Clean** in the toolbar to open its confirmation directly, or use the same action in the **Simulator** menu. The resizable confirmation starts with Full Slim and every supported cleanup category checked, including optional Siri and model downloads and learned system history. Uncheck any step to skip it. If Full Slim is selected, the app saves the original service state and applies and verifies the profile before cleaning the selected categories. A backup or profile failure stops before cleanup. Previously booted devices can be reopened afterward.
+Click **Full Slim & Clean** in the toolbar to open its confirmation directly, or use the same action in the **Simulator** menu. The resizable confirmation uses your saved service exceptions and cleanup choices. Adjusting the checkboxes here affects just this run. With the service profile selected, the app saves the original service state and applies and verifies the profile before cleaning the selected categories. A backup or profile failure stops before cleanup. Previously booted devices can be reopened afterward.
 
-**Stop Idle Services** is a checkbox under Full Slim in the confirmation. You can also select simulators and change it directly under **Memory Use** without cleaning the disk. Checks require the full disabled profile. SwiftSimSlim remembers this setting per device and checks only while the app is running. Applying another service profile turns monitoring off.
+**Stop Idle Services** is available in the confirmation when the profile disables all optional services. You can also select simulators and change it directly under **Memory Use** without cleaning the disk. Checks require the full disabled profile. SwiftSimSlim remembers this setting per device and checks only while the app is running. Applying another service profile turns monitoring off.
 
-Inspired by [simslim’s idle timeout](https://github.com/MobAI-App/simslim/pull/85), SwiftSimSlim keeps the full disabled profile in place. It samples launchd every 15 seconds and requests a stop only for a disabled, allowlisted service with the same PID and zero active references over at least 30 seconds. It skips checks while a third-party UIKit app is detected. Sampling can miss activity between checks. No services are re-enabled on demand, and no additional simulator libraries are installed.
+Inspired by [simslim’s idle timeout](https://github.com/MobAI-App/simslim/pull/85), SwiftSimSlim keeps the full disabled profile in place. It samples launchd every 15 seconds and requests a stop only for a disabled, allowlisted service with the same PID and zero active references for the selected idle interval (30 seconds by default). It skips checks while a third-party UIKit app is detected. Sampling can miss activity between checks. No services are re-enabled on demand, and no additional simulator libraries are installed.
 
 Apps, Documents, photos, and app settings are preserved. This is not an Erase, does not promise zero RAM use, and cannot prevent all future downloads. The required compatibility services remain enabled. If you need selective cleanup, use **Clean Disk…** instead.
 
@@ -278,7 +289,7 @@ The [recorded live attempt](Validation/2026-09-22-safety-matrix.json) preserves 
 
 Follow-up evidence: [fixture-crash run](Validation/2026-09-22-fixture-crash-matrix.json) and [launch-timeout run](Validation/2026-09-22-launch-timeout-matrix.json). The fixture crash also occurred before Slim (`UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption`), so that run does not establish a service regression or valid memory savings. The fixture now adopts scene lifecycle, and the test waits for a new per-launch readiness marker and checks a unique pre-Slim document. The changed fixture builds, but its live acceptance is still pending after the later setup timeout. Further live runs were stopped; ordinary synthetic verification is separate.
 
-The full profile means the full catalog in [ServiceCatalog.swift](SwiftSimSlim/Simulator/ServiceCatalog.swift), not every removable iOS service. The live report records the exact sorted labels rather than relying on a service count that may change between releases. Category memory estimates in the sidebar are not measurements of your current device.
+The full profile means the full catalog in [ServiceCatalog.swift](SwiftSimSlim/Simulator/ServiceCatalog.swift), not every removable iOS service. The live report records the exact sorted labels rather than relying on a service count that may change between releases. Category memory estimates in Settings are not measurements of your current device.
 
 ### Reproduce ordinary checks
 

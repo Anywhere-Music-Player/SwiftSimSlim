@@ -138,7 +138,8 @@ enum SimulatorAction: Sendable, Equatable {
   case restore(preserveBootState: Bool)
   case blackWallpaper(preserveBootState: Bool)
   case fullSlimAndClean(
-    applyFullSlim: Bool, categories: Set<String>, preserveBootState: Bool, stopIdle: Bool)
+    disabledServices: Set<String>?, categories: Set<String>, preserveBootState: Bool, stopIdle: Bool
+  )
   case clean(categories: Set<String>, preserveBootState: Bool)
   case boot, shutdown, restart, erase, delete, measure, analyze, inspectApps, openPhotos
   case manageApp(InstalledSimulatorApp, AppStorageAction)

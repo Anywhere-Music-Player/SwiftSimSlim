@@ -4,7 +4,7 @@ import SwiftUI
 struct ProfileSidebar: View {
   @Environment(AppModel.self) private var model
   @Binding var mode: SlimmingMode
-  @State private var serviceSearchText = ""
+  @Environment(\.openSettings) private var openSettings
   @State private var appStorageDevice: SimulatorDevice?
   @State private var eraseDevice: SimulatorDevice?
   @State private var blackWallpaper: WallpaperCleanupSelection?
@@ -57,37 +57,16 @@ struct ProfileSidebar: View {
       }
       .frame(minHeight: 0, maxHeight: .infinity)
       .accessibilityIdentifier("profile-sidebar-scroll")
+      Divider()
+      HStack {
+        settingsButton(
+          mode == .memory ? .memory : .disk,
+          mode == .memory ? "Memory Settings…" : "Cleanup Settings…")
+        Spacer()
+        settingsButton(.general, "Settings…").labelStyle(.iconOnly).help("Settings (⌘,)")
+      }.padding(14)
     }
     .background(.regularMaterial)
-  }
-
-  private var sortedMemoryCategories: [SlimCategory] {
-    model.categories.sorted {
-      if $0.approxMemoryMB == $1.approxMemoryMB {
-        return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-      }
-      return $0.approxMemoryMB > $1.approxMemoryMB
-    }
-  }
-
-  private var filteredMemoryCategories: [SlimCategory] {
-    let query = serviceSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !query.isEmpty else { return sortedMemoryCategories }
-    return sortedMemoryCategories.filter { category in
-      category.name.localizedCaseInsensitiveContains(query)
-        || category.description.localizedCaseInsensitiveContains(query)
-        || category.downside.localizedCaseInsensitiveContains(query)
-        || category.labels.contains {
-          $0.localizedCaseInsensitiveContains(query)
-        }
-        || category.labels.contains {
-          category.serviceDescription(for: $0).localizedCaseInsensitiveContains(query)
-        }
-        || category.alwaysEnabledServices.contains {
-          $0.label.localizedCaseInsensitiveContains(query)
-            || $0.reason.localizedCaseInsensitiveContains(query)
-        }
-    }
   }
 
   private var sortedDiskCategories: [DiskCleanupCategory] {
@@ -95,32 +74,26 @@ struct ProfileSidebar: View {
     model.diskCleanupCategories.filter(\.canClean)
   }
 
-  private func chooseProfile(importing: Bool) {
-    let panel = importing ? NSOpenPanel() : NSSavePanel()
-    panel.allowedContentTypes = [.json]
-    panel.nameFieldStringValue = "profile.json"
-    panel.begin { response in
-      guard response == .OK, let url = panel.url else { return }
-      do {
-        if importing {
-          let handle = try FileHandle(forReadingFrom: url)
-          defer { try? handle.close() }
-          let limit = 256 * 1024
-          let data = try handle.read(upToCount: limit + 1) ?? Data()
-          guard data.count <= limit else { throw SimulatorError("The profile exceeds 256 KB.") }
-          try model.importServiceProfile(data)
-        } else {
-          try ServiceProfileFile(categories: model.keptCategoryIDs, labels: model.keptServiceLabels)
-            .data().write(to: url, options: .atomic)
-        }
-      } catch {
-        model.presentedError = .init(message: error.localizedDescription)
-      }
-    }
-  }
-
   private var memoryContent: some View {
     VStack(alignment: .leading, spacing: 15) {
+      VStack(alignment: .leading, spacing: 10) {
+        HStack {
+          Text(model.effectiveKeptLabels.isEmpty ? "Maximum Slim" : "Custom profile")
+            .font(.headline)
+          Spacer()
+          Text("\(model.disabledDaemonCount) / \(ServiceCatalog.slimmable.count)")
+            .font(.callout.monospacedDigit())
+        }
+        ProgressView(
+          value: Double(model.disabledDaemonCount), total: Double(ServiceCatalog.slimmable.count))
+        Text("Optional services to disable").font(.caption).foregroundStyle(.secondary)
+        Label("Accessibility & UI testing protected", systemImage: "lock.shield")
+          .font(.callout).foregroundStyle(.secondary)
+        settingsButton(.compatibility, "Compatibility…")
+      }
+      .padding(12)
+      .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+
       stateLegend
       let devices = model.selectedDevices
       let enabled = devices.filter { model.monitorsIdleServices($0) }.count
@@ -142,7 +115,7 @@ struct ProfileSidebar: View {
         Text(
           devices.isEmpty
             ? "Select simulators to manage idle checks."
-            : "Enabled on \(enabled) of \(devices.count) selected. Checks run only with Full Slim while SwiftSimSlim is open."
+            : "Enabled on \(enabled) of \(devices.count) selected. Requires Maximum Slim and an open app."
         )
         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
       }
@@ -154,79 +127,26 @@ struct ProfileSidebar: View {
         .foregroundStyle(.secondary)
       }
 
-      VStack(alignment: .leading, spacing: 5) {
-        HStack {
-          Text("Services to keep")
-            .font(.headline)
-          Spacer()
-          Menu {
-            Button("Import Profile…") { chooseProfile(importing: true) }
-            Button("Export Profile…") { chooseProfile(importing: false) }
-          } label: {
-            Label("Profile Files", systemImage: "doc")
+      if !model.effectiveKeptLabels.isEmpty {
+        Text("Services to keep").font(.headline)
+        ForEach(model.categories) { category in
+          let count = category.labels.filter(model.serviceIsKept).count
+          if count > 0 {
+            LabeledContent(category.name, value: "\(count) / \(category.labels.count)")
+              .font(.callout)
           }
-          .menuStyle(.borderlessButton)
-          .fixedSize()
-          .disabled(model.categories.isEmpty)
-          Button("Full Slim") { model.resetProfile() }
-            .buttonStyle(.plain)
-            .foregroundStyle(.tint)
-            .disabled(
-              (model.keptCategoryIDs.isEmpty && model.keptServiceLabels.isEmpty))
-        }
-        Text(
-          "Sorted by estimated idle memory use. Enable categories your tests need; estimates vary and are not additive."
-        )
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
-      }
-
-      SidebarServiceSearch(text: $serviceSearchText)
-
-      VStack(alignment: .leading, spacing: 8) {
-        ForEach(filteredMemoryCategories) { category in
-          CategoryToggle(
-            category: category,
-            serviceQuery: serviceSearchText
-          )
-        }
-
-        if !serviceSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-          && filteredMemoryCategories.isEmpty
-        {
-          Text("No services match \u{201c}\(serviceSearchText)\u{201d}")
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, minHeight: 72)
         }
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
-
-      Toggle(
-        "Preserve current boot state",
-        isOn: Binding(get: { model.preserveBootState }, set: { model.preserveBootState = $0 })
-      )
-      .font(.subheadline.weight(.medium))
-      Text(
-        "A simulator that starts shutdown will return to shutdown after its service profile is changed."
-      )
-      .font(.caption)
-      .foregroundStyle(.secondary)
-      .fixedSize(horizontal: false, vertical: true)
-
-      VStack(alignment: .leading, spacing: 7) {
-        Label("\(model.disabledDaemonCount) services will be disabled", systemImage: "circle")
-          .font(.subheadline.weight(.semibold))
-          .foregroundStyle(.green)
-        Text("Core workflow and deadlock-prone daemons are never disabled.")
-          .font(.caption)
-          .foregroundStyle(.secondary)
-      }
-      .padding(12)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .background(Color.green.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
     }
+  }
+
+  private func settingsButton(_ page: SettingsPage, _ title: String) -> some View {
+    Button {
+      model.settingsPage = page
+      openSettings()
+    } label: {
+      Label(title, systemImage: page.symbol)
+    }.accessibilityIdentifier("open-settings-" + page.rawValue)
   }
 
   private var diskContent: some View {
@@ -244,13 +164,6 @@ struct ProfileSidebar: View {
           LabeledContent("Total on Disk", value: model.selectedDiskTotalSizeText)
             .font(.subheadline.weight(.semibold))
         }
-        Text(
-          "Total includes cleanup categories and retained storage below. Shared iOS runtimes are separate."
-        )
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
-
       }
 
       VStack(alignment: .leading, spacing: 8) {
@@ -270,12 +183,6 @@ struct ProfileSidebar: View {
         VStack(alignment: .leading, spacing: 8) {
           Text("Retained Storage")
             .font(.headline)
-          Text(
-            "These files account for the rest of the disk usage. Manage individual apps and their private data separately."
-          )
-          .font(.caption)
-          .foregroundStyle(.secondary)
-
           ForEach(model.diskStorageRows) { storage in
             DiskStorageRow(
               storage: storage,
@@ -308,25 +215,6 @@ struct ProfileSidebar: View {
           }
         }
 
-      Toggle(
-        "Reopen previously booted simulators",
-        isOn: Binding(get: { model.preserveBootState }, set: { model.preserveBootState = $0 })
-      )
-      .font(.subheadline.weight(.medium))
-
-      VStack(alignment: .leading, spacing: 7) {
-        Text(
-          "Downloaded Siri assets and system intelligence history are optional cleanup categories. Downloads and indexes may return after boot."
-        )
-        .font(.caption.weight(.semibold))
-        .foregroundStyle(.blue)
-        Text("Built-in apps and core OS resources are never modified.")
-          .font(.caption)
-          .foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
-      }
-      .padding(.horizontal, 4)
-      .frame(maxWidth: .infinity, alignment: .leading)
     }
   }
 
@@ -349,39 +237,6 @@ private struct WallpaperCleanupSelection: Identifiable {
   let devices: [SimulatorDevice]
 }
 
-struct SidebarServiceSearch: View {
-  @Binding var text: String
-
-  var body: some View {
-    HStack(spacing: 7) {
-      Image(systemName: "magnifyingglass")
-        .foregroundStyle(.secondary)
-
-      TextField("Find a service", text: $text)
-        .textFieldStyle(.plain)
-        .accessibilityLabel("Find a service")
-
-      if !text.isEmpty {
-        Button {
-          text = ""
-        } label: {
-          Image(systemName: "xmark.circle.fill")
-            .foregroundStyle(.secondary)
-        }
-        .buttonStyle(.plain)
-        .help("Clear service search")
-      }
-    }
-    .padding(.horizontal, 9)
-    .frame(height: 29)
-    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
-    .overlay {
-      RoundedRectangle(cornerRadius: 7)
-        .stroke(Color(nsColor: .separatorColor).opacity(0.7), lineWidth: 0.5)
-    }
-  }
-}
-
 struct DiskCleanupCategoryToggle: View {
   @Environment(AppModel.self) private var model
   let category: DiskCleanupCategory
@@ -395,89 +250,42 @@ struct DiskCleanupCategoryToggle: View {
     )
   }
 
-  private var accentColor: Color {
-    category.id == "linguistic-data" ? .blue : .orange
-  }
-
   var body: some View {
-    HStack(alignment: .top, spacing: 12) {
-      VStack(alignment: .leading, spacing: 6) {
-        VStack(alignment: .leading, spacing: 4) {
-          Text(category.name)
-            .font(.subheadline.weight(.medium))
-          if category.risk != "Lower risk" {
-            Text(category.risk.uppercased())
-              .font(.system(size: 8, weight: .bold))
-              .lineLimit(1)
-              .fixedSize(horizontal: true, vertical: false)
-              .foregroundStyle(accentColor)
-              .padding(.horizontal, 5)
-              .padding(.vertical, 2)
-              .background(accentColor.opacity(0.1), in: Capsule())
-          }
-        }
-
-        Label(model.diskCleanupSizeText(for: category.id), systemImage: "internaldrive")
-          .font(.caption.weight(.semibold))
-          .foregroundStyle(accentColor)
-
-        (Text("Impact: ").fontWeight(.semibold) + Text(category.downside))
-          .font(.caption)
-          .foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
-
-        (Text("Afterward: ").fontWeight(.semibold) + Text(category.recovery))
-          .font(.caption)
-          .foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
-
-        if category.id == "wallpaper-cache", let onCleanWallpaper {
-          Button("Clean Wallpaper Cache…", role: .destructive, action: onCleanWallpaper)
-            .buttonStyle(.borderedProminent)
-            .tint(.red)
-            .fontWeight(.bold)
-            .disabled(
-              !model.canOperateOnSelection || !model.diskAnalysisCoversSelection
-                || model.diskCleanupBytes(
-                  for: model.selectedDevices, categoryIDs: ["wallpaper-cache"]) == 0
-            )
-        }
-
-        if category.id == "wallpaper-cache", let onBlackWallpaper {
-          Button(
-            "Disable Wallpapers…", role: .destructive, action: onBlackWallpaper
-          )
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(spacing: 8) {
+        Toggle(category.name, isOn: isSelected)
+          .toggleStyle(.checkbox).font(.callout)
+        Spacer(minLength: 0)
+        Text(model.diskCleanupSizeText(for: category.id))
+          .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+      }
+      if category.id == "wallpaper-cache", let onCleanWallpaper {
+        Button("Clean Wallpaper Cache…", role: .destructive, action: onCleanWallpaper)
           .buttonStyle(.borderedProminent)
           .tint(.red)
           .fontWeight(.bold)
-          .disabled(!model.canOperateOnSelection)
-        }
-
-        if !category.canClean {
-          Text("Unable to delete — iOS restores automatically on launch.")
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.blue)
-        }
+          .disabled(
+            !model.canOperateOnSelection || !model.diskAnalysisCoversSelection
+              || model.diskCleanupBytes(
+                for: model.selectedDevices, categoryIDs: ["wallpaper-cache"]) == 0
+          )
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
 
-      if category.canClean {
-        Toggle("Remove \(category.name)", isOn: isSelected)
-          .labelsHidden()
-          .toggleStyle(.switch)
-          .padding(.top, 1)
-      } else {
-        Image(systemName: "lock.fill")
-          .foregroundStyle(.secondary)
-          .frame(width: 38, height: 24)
-          .accessibilityLabel("Deletion unavailable")
-          .padding(.top, 1)
+      if category.id == "wallpaper-cache", let onBlackWallpaper {
+        Button(
+          "Disable Wallpapers…", role: .destructive, action: onBlackWallpaper
+        )
+        .buttonStyle(.borderedProminent)
+        .tint(.red)
+        .fontWeight(.bold)
+        .disabled(!model.canOperateOnSelection)
       }
+
     }
     .padding(10)
     .frame(maxWidth: .infinity, alignment: .leading)
     .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
-    .help(category.recovery)
+    .help(category.downside + " " + category.recovery)
   }
 }
 
@@ -498,10 +306,7 @@ struct DiskStorageRow: View {
         VStack(alignment: .leading, spacing: 2) {
           Text(storage.name)
             .font(.subheadline.weight(.medium))
-          Text(storage.description)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+            .help(storage.description)
         }
 
         Spacer(minLength: 8)
@@ -537,206 +342,6 @@ struct LegendItem: View {
   var body: some View {
     Label(label, systemImage: icon)
       .font(.caption)
-  }
-}
-
-struct CategoryToggle: View {
-  @Environment(AppModel.self) private var model
-  let category: SlimCategory
-  let serviceQuery: String
-  @State private var isExpanded = false
-
-  private var isKeptEnabled: Binding<Bool> {
-    Binding(
-      get: { model.categoryIsKept(category) },
-      set: { model.setCategory(category, keptEnabled: $0) }
-    )
-  }
-
-  private var showsServices: Bool {
-    isExpanded || !normalizedQuery.isEmpty
-  }
-
-  private var serviceCount: Int {
-    category.labels.count + category.alwaysEnabledServices.count
-  }
-
-  private var normalizedQuery: String {
-    serviceQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-  }
-
-  private var categoryMetadataMatchesQuery: Bool {
-    guard !normalizedQuery.isEmpty else { return false }
-    return category.name.localizedCaseInsensitiveContains(normalizedQuery)
-      || category.description.localizedCaseInsensitiveContains(normalizedQuery)
-      || category.downside.localizedCaseInsensitiveContains(normalizedQuery)
-  }
-
-  private var visibleLabels: [String] {
-    guard !normalizedQuery.isEmpty, !categoryMetadataMatchesQuery else { return category.labels }
-    return category.labels.filter {
-      $0.localizedCaseInsensitiveContains(normalizedQuery)
-        || category.serviceDescription(for: $0).localizedCaseInsensitiveContains(normalizedQuery)
-    }
-  }
-
-  private var visibleAlwaysEnabledServices: [AlwaysEnabledService] {
-    guard !normalizedQuery.isEmpty, !categoryMetadataMatchesQuery else {
-      return category.alwaysEnabledServices
-    }
-    return category.alwaysEnabledServices.filter {
-      $0.label.localizedCaseInsensitiveContains(normalizedQuery)
-        || $0.reason.localizedCaseInsensitiveContains(normalizedQuery)
-    }
-  }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      HStack(alignment: .top, spacing: 10) {
-        Button {
-          withAnimation(.easeInOut(duration: 0.16)) {
-            isExpanded.toggle()
-          }
-        } label: {
-          HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Image(systemName: showsServices ? "chevron.down" : "chevron.right")
-              .font(.caption2.weight(.bold))
-              .foregroundStyle(.secondary)
-              .frame(width: 9)
-
-            Text(category.name)
-              .font(.subheadline.weight(.medium))
-              .fixedSize(horizontal: false, vertical: true)
-
-            Text("\(serviceCount)")
-              .font(.caption2.monospacedDigit())
-              .foregroundStyle(.secondary)
-              .padding(.horizontal, 5)
-              .padding(.vertical, 1)
-              .background(.quaternary, in: Capsule())
-          }
-        }
-        .buttonStyle(.plain)
-        .help(showsServices ? "Hide individual services" : "Show individual services")
-
-        Spacer(minLength: 4)
-
-        Toggle("Keep \(category.name) enabled", isOn: isKeptEnabled)
-          .labelsHidden()
-          .toggleStyle(.switch)
-          .padding(.top, 1)
-          .help("Keep all controllable services in \(category.name) enabled")
-      }
-
-      Label(category.approximateMemoryText, systemImage: "memorychip")
-        .font(.caption.weight(.semibold))
-        .foregroundStyle(.blue)
-        .padding(.horizontal, 7)
-        .padding(.vertical, 3)
-        .background(Color.blue.opacity(0.1), in: Capsule())
-        .help(category.approximateMemoryText)
-
-      (Text("When disabled: ").fontWeight(.semibold) + Text(category.downside))
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .fixedSize(horizontal: false, vertical: true)
-
-      if showsServices {
-        Divider()
-
-        VStack(alignment: .leading, spacing: 6) {
-          ForEach(visibleLabels, id: \.self) { label in
-            ServiceToggle(label: label, category: category)
-          }
-
-          ForEach(visibleAlwaysEnabledServices) { service in
-            AlwaysEnabledServiceRow(service: service)
-          }
-        }
-        .transition(.opacity.combined(with: .move(edge: .top)))
-      }
-    }
-    .padding(10)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
-  }
-}
-
-struct ServiceToggle: View {
-  @Environment(AppModel.self) private var model
-  let label: String
-  let category: SlimCategory
-
-  private var isKeptEnabled: Binding<Bool> {
-    Binding(
-      get: { model.serviceIsKept(label) },
-      set: { model.setService(label, in: category, keptEnabled: $0) }
-    )
-  }
-
-  var body: some View {
-    HStack(spacing: 8) {
-      Image(systemName: "gearshape.2")
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .frame(width: 15)
-
-      VStack(alignment: .leading, spacing: 2) {
-        Text(label)
-          .font(.caption.monospaced())
-          .lineLimit(2)
-          .textSelection(.enabled)
-        Text(category.serviceDescription(for: label))
-          .font(.caption2)
-          .foregroundStyle(.secondary)
-          .lineLimit(2)
-      }
-
-      Spacer(minLength: 4)
-
-      Toggle("Keep \(label) enabled", isOn: isKeptEnabled)
-        .labelsHidden()
-        .toggleStyle(.switch)
-        .controlSize(.mini)
-    }
-    .padding(.horizontal, 8)
-    .padding(.vertical, 6)
-    .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 7))
-  }
-}
-
-struct AlwaysEnabledServiceRow: View {
-  let service: AlwaysEnabledService
-
-  var body: some View {
-    HStack(spacing: 8) {
-      Image(systemName: "lock.fill")
-        .font(.caption)
-        .foregroundStyle(.blue)
-        .frame(width: 15)
-
-      VStack(alignment: .leading, spacing: 2) {
-        Text(service.label)
-          .font(.caption.monospaced())
-          .lineLimit(2)
-          .textSelection(.enabled)
-        Text(service.reason)
-          .font(.caption2)
-          .foregroundStyle(.secondary)
-      }
-
-      Spacer(minLength: 4)
-
-      Text("Always on")
-        .font(.caption2.weight(.semibold))
-        .foregroundStyle(.blue)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 3)
-        .background(Color.blue.opacity(0.1), in: Capsule())
-    }
-    .padding(.horizontal, 8)
-    .padding(.vertical, 6)
-    .background(Color.blue.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
   }
 }
 

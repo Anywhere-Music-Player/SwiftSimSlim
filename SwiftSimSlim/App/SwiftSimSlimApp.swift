@@ -56,6 +56,11 @@ struct SwiftSimSlimApp: App {
 
   var body: some Scene {
     mainWindow
+    Settings {
+      SettingsView().environment(model)
+    }
+    .defaultSize(width: 960, height: 680)
+    .windowResizability(.contentMinSize)
   }
 
   private var testModeDescription: String? {

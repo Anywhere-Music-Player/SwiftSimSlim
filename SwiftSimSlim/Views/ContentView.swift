@@ -49,7 +49,7 @@ struct ContentView: View {
   var body: some View {
     NavigationSplitView {
       ProfileSidebar(mode: $slimmingMode)
-        .navigationSplitViewColumnWidth(min: 340, ideal: 390, max: 460)
+        .navigationSplitViewColumnWidth(min: 290, ideal: 320, max: 400)
     } detail: {
       VStack(spacing: 0) {
         SimulatorListHeader()
@@ -399,10 +399,13 @@ struct ContentView: View {
         }
       }
     }
-    .task(id: scenePhase != .background && (layout == .grid || tablePreviews)) {
+    .task(
+      id: scenePhase != .background && (layout == .grid || tablePreviews)
+        ? model.settings.previewSeconds : 0
+    ) {
       guard scenePhase != .background, layout == .grid || tablePreviews else { return }
       while !Task.isCancelled {
-        do { try await Task.sleep(for: .seconds(4)) } catch { return }
+        do { try await Task.sleep(for: .seconds(model.settings.previewSeconds)) } catch { return }
         previews.refresh(capture: model.screenThumbnail)
       }
     }

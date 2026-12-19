@@ -4,11 +4,14 @@ extension SwiftSimSlimBackend {
   /// One coordinated operation. A failed profile/backup must never proceed to deletion.
   func fullSlimAndClean(
     udid: String, preserveBootState: Bool,
-    applyFullSlim: Bool = true,
+    disabledServices: Set<String>? = ServiceCatalog.slimmable,
     categoryIDs: Set<String> = Set(DiskStore.categories.filter(\.canClean).map(\.id)),
     save: @Sendable (ServiceStateBackup) async throws -> Void
   ) async throws -> SimulatorDiskCleanupResult {
-    guard applyFullSlim || !categoryIDs.isEmpty else {
+    if let disabledServices, !disabledServices.isSubset(of: ServiceCatalog.slimmable) {
+      throw SimulatorError("The profile contains protected or unknown services.")
+    }
+    guard disabledServices != nil || !categoryIDs.isEmpty else {
       throw SimulatorError("Select Full Slim or at least one cleanup category.")
     }
     if !categoryIDs.isEmpty { _ = try DiskStore.selection(categoryIDs) }
@@ -16,9 +19,9 @@ extension SwiftSimSlimBackend {
     // Validate the cleanup root before changing any services.
     _ = try DiskStore.dataDirectory(device)
     try Task.checkCancellation()
-    if applyFullSlim {
+    if let disabledServices {
       try await configureWithBackup(
-        udid: udid, desired: ServiceCatalog.slimmable,
+        udid: udid, desired: disabledServices,
         preserveBootState: categoryIDs.isEmpty ? preserveBootState : true, save: save)
     }
     if categoryIDs.isEmpty {

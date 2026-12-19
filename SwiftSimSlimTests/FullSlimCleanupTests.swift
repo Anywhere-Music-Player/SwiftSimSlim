@@ -87,7 +87,8 @@ private func checkFullSlimCleanup(_ scenario: String) async throws {
       scenario == "cache-only" ? ["caches"] : scenario == "invalid" ? ["unknown"] : []
     do {
       let result = try await backend.fullSlimAndClean(
-        udid: fake.udid, preserveBootState: true, applyFullSlim: scenario == "services-only",
+        udid: fake.udid, preserveBootState: true,
+        disabledServices: scenario == "services-only" ? ServiceCatalog.slimmable : nil,
         categoryIDs: categories,
         save: { _ in #expect(scenario == "services-only", "Unchecked profile must not run") })
       #expect(scenario == "cache-only" || scenario == "services-only")
