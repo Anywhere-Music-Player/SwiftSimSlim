@@ -106,7 +106,12 @@ struct SimulatorRow: View {
 
         Group {
           if device.isBooted, let measurement = model.measurements[device.udid] {
-            MemoryDetailsButton(measurement: measurement, device: device) {
+            MemoryDetailsButton(
+              measurement: measurement, device: device,
+              monitor: {
+                managementSheet = .servicesMonitor(device)
+              }
+            ) {
               managementSheet = .servicePreview([device], unslim: false)
             }
           } else if device.isBooted, let error = device.memoryError {
@@ -159,6 +164,7 @@ private struct MemoryDetailsButton: View {
   @Environment(AppModel.self) private var model
   let measurement: SimulatorMeasurement
   let device: SimulatorDevice
+  let monitor: () -> Void
   let reviewServices: () -> Void
   @State private var showsDetails = false
   @State private var confirmRebuild = false
@@ -188,6 +194,10 @@ private struct MemoryDetailsButton: View {
     .popover(isPresented: $showsDetails) {
       VStack(alignment: .leading, spacing: 8) {
         Text("Memory · \(device.name)").font(.headline)
+        Button("Services Monitor…") {
+          showsDetails = false
+          monitor()
+        }.disabled(model.isOperating(device))
         LabeledContent("Resident RAM", value: measurement.residentText)
         LabeledContent("Compressed or swapped", value: measurement.compressedOrSwappedText)
         LabeledContent("Process footprint", value: measurement.footprintText)
@@ -278,6 +288,11 @@ struct SimulatorActions: View {
     .disabled(model.isOperating(device))
 
     Section("Service Profile") {
+      Button {
+        managementSheet = .servicesMonitor(device)
+      } label: {
+        Label("Services Monitor…", systemImage: "waveform.path.ecg")
+      }.disabled(!device.isBooted)
       Button {
         managementSheet = .slimmingRecommendation([device])
       } label: {

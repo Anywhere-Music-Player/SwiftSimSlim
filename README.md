@@ -183,9 +183,17 @@ On failure, the original boot state is recovered when possible and the saved ser
 
 ## Additional service controls
 
+**Services Monitor** opens from **Service State**, a booted device’s RAM popover or its actions menu. Search by service or PID and filter running jobs, jobs running despite a disabled override, or services stopped by SwiftSimSlim. The monitor waits five seconds between samples while open. Per-process resident memory (RSS) includes shared pages. Last seen records when the monitor observed a running process. Automatic stop times cover this SwiftSimSlim session.
+
+Keeping **Widgets & Wallpaper** also keeps `linkd` available for interactive widget buttons. Clones made in SwiftSimSlim inherit the source’s **Stop Idle Services** preference independently.
+
 **Accessibility and UI testing.** Full Slim leaves VoiceOver, AccessibilityUIServer and testmanagerd alone. It keeps `voiced` and `axassetsd` enabled, repairing old overrides when you apply a profile. Disk cleanup preserves accessibility voices and text-to-speech models. Keep any other services your test needs, such as push, widgets or StoreKit.
 
-Category memory estimates come from upstream and are approximate; savings and compatibility of these additions have not yet been measured on a real simulator in this app. This changes the service profile, not disk cleanup rules.
+If Services Monitor warns about disabled voice services, open **Memory Use → Service State → Preview Service Changes**. Review all changes, including the entries to enable `voiced` and `axassetsd`, before applying the profile. For new voice downloads, also keep `mobileassetd` in **Other Background Services**.
+
+**Device Management** covers three declarative management and managed-asset services. **Other Background Services** includes App Clips, following [upstream #66](https://github.com/MobAI-App/simslim/pull/66). Full Slim disables these four services. Keep them if you test those features. Core `profiled` and `mdmd` services remain outside the allowlist.
+
+Category memory estimates come from upstream. Actual savings depend on the runtime and running processes.
 
 ## Apply a profile without restarting
 

@@ -61,6 +61,13 @@ final class AppModel {
   private var lastKnownDisabled: [String: Int]
   private var diskSizeTask: Task<Void, Never>?
   private var diskReloadRequested = false
+  private(set) var idleStops: [String: [String: Date]] = [:]
+
+  func serviceSample(for device: SimulatorDevice) async throws -> ServiceSample {
+    guard let backend, !isOperating(device) else { throw SimulatorError("Simulator busy.") }
+    return try await backend.serviceSample(for: device)
+  }
+
   private static let idleKey = "fullSlimIdleDevices"
   private static let idleOptOutKey = "fullSlimIdleOptOut"
   private var idleOptOut: [String: String] = [:]
@@ -124,6 +131,7 @@ final class AppModel {
               try Task.checkCancellation()
               guard self?.isOperating(device) == false else { break }
               if try await backend.stopIdleJob(job, device: current) {
+                self?.idleStops[device.udid, default: [:]][job.label] = Date()
                 self?.record(.info, "\(device.name): stopped idle service \(job.label)")
               }
             }
@@ -982,6 +990,7 @@ final class AppModel {
         idleDevices.removeValue(forKey: device.udid)
         defaults.set(idleDevices, forKey: Self.idleKey)
         if ticket.action == .erase || ticket.action == .delete {
+          idleStops.removeValue(forKey: device.udid)
           idleOptOut.removeValue(forKey: device.udid)
           defaults.set(idleOptOut, forKey: Self.idleOptOutKey)
         }

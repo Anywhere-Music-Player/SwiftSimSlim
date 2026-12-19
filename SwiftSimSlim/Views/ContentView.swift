@@ -112,6 +112,9 @@ struct ContentView: View {
         }
         ToolbarItem(placement: .navigation) {
           Menu {
+            Button("Services Monitor…") {
+              if let device = singleSelectedDevice { managementSheet = .servicesMonitor(device) }
+            }.disabled(singleSelectedDevice?.isBooted != true || !model.canOperateOnSelection)
             Button("Preview Service Changes…") {
               managementSheet = .servicePreview(model.selectedDevices, unslim: false)
             }
@@ -468,6 +471,8 @@ struct ContentView: View {
     switch sheet {
     case .fullSlimAndClean(let devices):
       FullSlimCleanupSheet(devices: devices)
+    case .servicesMonitor(let device):
+      ServicesMonitorView(device: device)
     case .appStorage(let device):
       AppStorageView(device: device)
     case .servicePreview(let devices, let unslim):
