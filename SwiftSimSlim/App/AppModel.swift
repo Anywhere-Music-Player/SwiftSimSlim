@@ -86,6 +86,16 @@ final class AppModel {
     reconcileIdleMonitoring()
   }
 
+  func copyIdleSettings(from source: SimulatorDevice, to cloneID: String) {
+    guard let set = source.deviceSet, UUID(uuidString: cloneID) != nil,
+      cloneID != source.udid
+    else { return }
+    idleDevices[cloneID] = monitorsIdleServices(source) ? set : nil
+    idleOptOut[cloneID] = prefersIdleMonitoring(source) ? nil : set
+    defaults.set(idleDevices, forKey: Self.idleKey)
+    defaults.set(idleOptOut, forKey: Self.idleOptOutKey)
+  }
+
   private func reconcileIdleMonitoring() {
     guard let backend else { return }
     let eligible = devices.filter {
@@ -921,6 +931,7 @@ final class AppModel {
       case .rename(let name): _ = try await backend.rename(udid: device.udid, name: name)
       case .clone(let name):
         let result = try await backend.clone(udid: device.udid, name: name)
+        copyIdleSettings(from: device, to: result.udid)
         if let disabled = device.managedDisabled ?? lastKnownDisabled[device.udid] {
           setCachedDisabled(disabled, for: result.udid)
         }

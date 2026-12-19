@@ -119,3 +119,31 @@ private let idleDescription = """
   #expect(!off.prefersIdleMonitoring(device))
   #expect(off.prefersIdleMonitoring(other))
 }
+
+@Test @MainActor func cloneKeepsIndependentIdlePreferences() throws {
+  let suite = "IdleClone-" + UUID().uuidString
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  defer { defaults.removePersistentDomain(forName: suite) }
+  func fixture() -> SimulatorDevice {
+    SimulatorDevice(
+      udid: UUID().uuidString, name: "Test", state: "Shutdown",
+      osVersion: "27.3", managedDisabled: nil, managedTotal: ServiceCatalog.slimmable.count,
+      statusError: nil, memory: nil, memoryError: nil, deviceSet: "testing")
+  }
+  let app = AppModel(deviceSets: [], defaults: defaults)
+  let source = fixture()
+  let enabled = fixture()
+  let optedOut = fixture()
+  let fresh = fixture()
+  app.copyIdleSettings(from: source, to: fresh.udid)
+  app.setIdleMonitoring(true, for: source)
+  app.copyIdleSettings(from: source, to: enabled.udid)
+  app.setIdleMonitoring(false, for: source)
+  app.copyIdleSettings(from: source, to: optedOut.udid)
+  let reopened = AppModel(deviceSets: [], defaults: defaults)
+  #expect(reopened.monitorsIdleServices(enabled))
+  #expect(!reopened.monitorsIdleServices(optedOut))
+  #expect(!reopened.prefersIdleMonitoring(optedOut))
+  #expect(!reopened.monitorsIdleServices(fresh))
+  #expect(reopened.prefersIdleMonitoring(fresh))
+}
