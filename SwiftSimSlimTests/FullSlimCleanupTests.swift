@@ -15,8 +15,12 @@ private func checkFullSlimCleanup(_ scenario: String) async throws {
   let data = try files.directory("data").resolvingSymlinksInPath()
   let cache = try files.file("data/Library/Caches/disposable")
   let speech = try files.file(
-    "data/private/var/MobileAsset/AssetsV2/com_apple_MobileAsset_UAF_Siri_TextToSpeech/model")
+    "data/private/var/MobileAsset/AssetsV2/com_apple_MobileAsset_UAF_Siri_DialogAssets/model")
   let protected = try [
+    "private/var/MobileAsset/AssetsV2/com_apple_MobileAsset_UAF_Siri_TextToSpeech/model",
+    "private/var/MobileAsset/AssetsV2/com_apple_MobileAsset_TTSAXResourceModelAssets/model",
+    "private/var/MobileAsset/AssetsV2/com_apple_MobileAsset_VoiceServices_CombinedVocalizerVoices/model",
+    "private/var/MobileAsset/AssetsV2/com_apple_MobileAsset_MacinTalkVoiceAssets/model",
     "Containers/Bundle/Application/A/App.app/binary",
     "Containers/Data/Application/A/Documents/document",
     "Containers/Data/Application/A/Library/Preferences/settings.plist",
@@ -70,7 +74,7 @@ private func checkFullSlimCleanup(_ scenario: String) async throws {
     let data = try files.directory("data").resolvingSymlinksInPath()
     let cache = try files.file("data/Library/Caches/disposable")
     let speech = try files.file(
-      "data/private/var/MobileAsset/AssetsV2/com_apple_MobileAsset_UAF_Siri_TextToSpeech/model")
+      "data/private/var/MobileAsset/AssetsV2/com_apple_MobileAsset_UAF_Siri_DialogAssets/model")
     let document = try files.file("data/Containers/Data/Application/A/Documents/keep")
     let fake = FakeSimulator(dataPath: data.path)
     let original: Set<String> = ["unmanaged"]

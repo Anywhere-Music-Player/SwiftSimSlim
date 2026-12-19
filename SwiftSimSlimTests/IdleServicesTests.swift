@@ -33,6 +33,12 @@ private let idleDescription = """
 
 @Test func idleChecksExcludeAppsBusyJobsAndUnknownProcesses() throws {
   #expect(try IdleServices.candidates(idleList) == [idleJob])
+  for label in [
+    "com.apple.VoiceOverTouch", "com.apple.AccessibilityUIServer", "com.apple.testmanagerd",
+    "com.apple.voiced", "com.apple.accessibility.axassetsd",
+  ] {
+    #expect(try IdleServices.candidates("PID Status Label\n33 0 " + label).isEmpty)
+  }
   #expect(try IdleServices.candidates(idleList + "\n22 0 UIKitApplication:org.test.App[1]").isEmpty)
   #expect(throws: SimulatorError.self) { try IdleServices.candidates("broken") }
   #expect(IdleServices.inactive(idleDescription, job: idleJob))

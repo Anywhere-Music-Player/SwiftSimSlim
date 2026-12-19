@@ -35,9 +35,9 @@ enum DiskStore {
         "iOS may regenerate snapshots; the cache can grow again. Originals and settings are kept.",
       risk: "Optional cleanup", defaultSelected: false, canClean: true),
     .init(
-      id: "required-siri-assets", name: "Downloaded Siri & Speech Assets",
-      description: "Known per-simulator Siri and system speech asset catalogs.",
-      downside: "Siri, dictation, and system voices may be unavailable until assets return.",
+      id: "required-siri-assets", name: "Downloaded Siri Assets",
+      description: "Siri resources excluding accessibility voices and speech synthesis.",
+      downside: "Siri and dictation may be unavailable until assets return.",
       recovery: "iOS may restore these downloads after boot, even when Siri services are disabled.",
       risk: "Experimental cleanup", defaultSelected: false, canClean: true),
     .init(
@@ -216,13 +216,9 @@ enum DiskStore {
         "com_apple_MobileAsset_UAF_Siri_DialogAssets",
         "com_apple_MobileAsset_UAF_Siri_UnderstandingASRHammer",
         "com_apple_MobileAsset_UAF_Siri_Understanding",
-        "com_apple_MobileAsset_UAF_Siri_TextToSpeech",
         "com_apple_MobileAsset_UAF_Siri_FindMyConfigurationFiles",
         "com_apple_MobileAsset_SiriInferenceHolidays",
-        "com_apple_MobileAsset_TTSAXResourceModelAssets",
         "com_apple_MobileAsset_VoiceTriggerAssetsStudioDisplay",
-        "com_apple_MobileAsset_VoiceServices_CombinedVocalizerVoices",
-        "com_apple_MobileAsset_MacinTalkVoiceAssets",
       ]
       candidates = try children(assets).filter { catalogs.contains($0.lastPathComponent) }
     default: throw SimulatorError("Unknown cleanup category: \(category)")

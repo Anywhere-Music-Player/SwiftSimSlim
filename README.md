@@ -183,7 +183,7 @@ On failure, the original boot state is recovered when possible and the saved ser
 
 ## Additional service controls
 
-Version 26.1.1 adds **Device Management** (three declarative management and managed-asset services), plus **App Clips** and **accessibility asset downloads** in **Other Background Services**, following [upstream #66](https://github.com/MobAI-App/simslim/pull/66). Full Slim includes all five; retain the category or individual services when your app needs these features. Disabling them prevents the corresponding management workflows, App Clips, or accessibility asset downloads from working. Core `profiled` and `mdmd` services remain outside the allowlist.
+**Accessibility and UI testing.** Full Slim leaves VoiceOver, AccessibilityUIServer and testmanagerd alone. It keeps `voiced` and `axassetsd` enabled, repairing old overrides when you apply a profile. Disk cleanup preserves accessibility voices and text-to-speech models. Keep any other services your test needs, such as push, widgets or StoreKit.
 
 Category memory estimates come from upstream and are approximate; savings and compatibility of these additions have not yet been measured on a real simulator in this app. This changes the service profile, not disk cleanup rules.
 
@@ -209,7 +209,7 @@ Routine cleanup selects caches, logs, and temporary files. Additional categories
 | --- | --- |
 | Downloaded Language Data | Removes supported language downloads, which iOS can download again. |
 | Wallpaper & Poster Cache | Clears generated snapshots in recognized Apple poster layouts, including accumulated `RuntimeSnapshot-…-home.atx` textures. Keeps source content and wallpaper configuration. It does not set a black wallpaper. |
-| Downloaded Siri & Speech Assets | Removes allowlisted per-device catalogs. Speech features may stop working until iOS restores them; custom voices and unknown catalogs stay protected. |
+| Downloaded Siri Assets | Removes selected per-device Siri catalogs. Accessibility voices, speech synthesis and unknown catalogs stay protected. |
 | Other Downloaded System Models | Removes known model catalogs; dependent features may need to download them again. |
 | System Intelligence History & Indexes | Clears IntelligencePlatform, Biome, and DuetExpertCenter data and resets learned personalization. |
 
@@ -225,7 +225,7 @@ Analysis runs off the main actor and reports progress in the disk-size column. C
 
 ## Full Slim & Clean
 
-Click **Full Slim & Clean** in the toolbar to open its confirmation directly, or use the same action in the **Simulator** menu. The resizable confirmation starts with Full Slim and every supported cleanup category checked, including optional speech/model downloads and learned system history. Uncheck any step to skip it. If Full Slim is selected, the app saves the original service state and applies and verifies the profile before cleaning the selected categories. A backup or profile failure stops before cleanup. Previously booted devices can be reopened afterward.
+Click **Full Slim & Clean** in the toolbar to open its confirmation directly, or use the same action in the **Simulator** menu. The resizable confirmation starts with Full Slim and every supported cleanup category checked, including optional Siri and model downloads and learned system history. Uncheck any step to skip it. If Full Slim is selected, the app saves the original service state and applies and verifies the profile before cleaning the selected categories. A backup or profile failure stops before cleanup. Previously booted devices can be reopened afterward.
 
 **Stop Idle Services** is a checkbox under Full Slim in the confirmation. You can also select simulators and change it directly under **Memory Use** without cleaning the disk. Checks require the full disabled profile. SwiftSimSlim remembers this setting per device and checks only while the app is running. Applying another service profile turns monitoring off.
 

@@ -37,7 +37,8 @@ func isolatedUpstreamComparison() async throws {
   // Ensure the comparison uses exactly the same default service catalog.
   let profileJSON = try await runner.run(manifest.upstreamBinary, ["profiles", "--json"]).checked()
   let categories = try JSONDecoder().decode([SlimCategory].self, from: profileJSON.data)
-  try #require(Set(categories.flatMap(\.labels)) == ServiceCatalog.slimmable)
+  let protected = ["com.apple.accessibility.axassetsd", "com.apple.voiced"]
+  try #require(Set(categories.flatMap(\.labels)).subtracting(protected) == ServiceCatalog.slimmable)
   let selection = try #require(ProcessInfo.processInfo.environment["SWIFTSIMSLIM_COMPARISON_CASE"])
   let pieces = selection.split(separator: ":").map(String.init)
   guard pieces.count == 2, let id = manifest.devices[pieces[0]],
@@ -72,7 +73,7 @@ func isolatedUpstreamComparison() async throws {
           [
             "--set", manifest.set, "--boot-timeout", "180s", restore ? "off" : "on", id,
             "--preserve-boot-state",
-          ],
+          ] + (restore ? [] : ["--keep", protected.joined(separator: ",")]),
           timeout: 210, udid: id
         ).checked()
       } else if scenario == "restore-services" {

@@ -45,7 +45,7 @@ import Testing
     "com.apple.remotemanagementd", "com.apple.RemoteManagementAgent", "com.apple.managedassetsd",
   ]
   let assets: Set<String> = [
-    "com.apple.accessibility.axassetsd", "com.apple.ClipServices.clipserviced",
+    "com.apple.ClipServices.clipserviced"
   ]
   let added = management.union(assets)
   let full = try ServiceCatalog.desired(except: [], keep: [])
@@ -401,7 +401,15 @@ actor FakeSimulator {
 }
 
 @Test func upstreamCompatibilityServicesRepairLegacyProfiles() throws {
-  let required: Set<String> = ["com.apple.assistantd", "com.apple.gamed"]
+  let required: Set<String> = [
+    "com.apple.assistantd", "com.apple.gamed", "com.apple.voiced",
+    "com.apple.accessibility.axassetsd",
+  ]
+  let protected: Set<String> = [
+    "com.apple.VoiceOverTouch", "com.apple.AccessibilityUIServer", "com.apple.testmanagerd",
+    "com.apple.accessibility.axremoted",
+  ]
+  #expect(ServiceCatalog.managed.isDisjoint(with: protected))
   let desired = try ServiceCatalog.desired(except: [], keep: required)
   #expect(required.isSubset(of: ServiceCatalog.compatibility))
   #expect(required.isDisjoint(with: ServiceCatalog.slimmable))

@@ -28,7 +28,7 @@ enum ServiceCatalog {
         "com.apple.assistant_cdmd", "com.apple.assistant_service",
         "com.apple.siriactionsd", "com.apple.siriinferenced", "com.apple.siriknowledged",
         "com.apple.sirittsd", "com.apple.siri.context.service", "com.apple.siri.acousticsignature",
-        "com.apple.corespeechd", "com.apple.voiced", "com.apple.voicebankingd",
+        "com.apple.corespeechd", "com.apple.voicebankingd",
         "com.apple.speechmodeltrainingd", "com.apple.intelligenceplatformd",
         "com.apple.intelligencecontextd", "com.apple.intelligenceflowd",
         "com.apple.intelligencetasksd", "com.apple.generativeexperiencesd",
@@ -70,8 +70,10 @@ enum ServiceCatalog {
       ],
       alwaysEnabled: [
         .init(
+          label: "com.apple.voiced", reason: "Keeps system voices available for accessibility."),
+        .init(
           label: "com.apple.assistantd",
-          reason: "Hosts dictation; required to prevent Spotlight from leaking memory.")
+          reason: "Hosts dictation; required to prevent Spotlight from leaking memory."),
       ]),
     .init(
       id: "search", name: "Spotlight & Search",
@@ -395,7 +397,7 @@ enum ServiceCatalog {
       description:
         "Wallet, App Clips, business services, assets, and miscellaneous background daemons.",
       downside:
-        "Wallet, App Clips, accessibility asset downloads, merchant, business, and miscellaneous background services are unavailable.",
+        "Wallet, App Clips, merchant, business, and miscellaneous background services are unavailable.",
       approxMemoryMB: 225,
       labels: [
         "com.apple.financed", "com.apple.passd", "com.apple.merchantd", "com.apple.coreidvd",
@@ -403,7 +405,7 @@ enum ServiceCatalog {
         "com.apple.linkd", "com.apple.ind", "com.apple.storagedatad", "com.apple.StatusKitAgent",
         "com.apple.countryd", "com.apple.mobileassetd",
         "com.apple.managedconfiguration.passcodenagd",
-        "com.apple.accessibility.axassetsd", "com.apple.ClipServices.clipserviced",
+        "com.apple.ClipServices.clipserviced",
       ],
       serviceDescriptions: [
         "com.apple.ClipServices.clipserviced": "Downloads, launches, and manages App Clips.",
@@ -423,7 +425,12 @@ enum ServiceCatalog {
         "com.apple.passd": "Manages Wallet passes and Apple Pay state.",
         "com.apple.replicatord": "Replicates supported system data between services.",
         "com.apple.storagedatad": "Calculates storage usage shown by the system.",
-      ], alwaysEnabled: []),
+      ],
+      alwaysEnabled: [
+        .init(
+          label: "com.apple.accessibility.axassetsd",
+          reason: "Keeps accessibility voice downloads available.")
+      ]),
   ]
   static let slimmable = Set(categories.flatMap(\.labels))
   static let compatibility = Set(categories.flatMap { $0.alwaysEnabledServices.map(\.label) })
