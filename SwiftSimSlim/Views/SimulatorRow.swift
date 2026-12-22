@@ -276,13 +276,13 @@ struct SimulatorActions: View {
         Button {
           Task { await model.shutdownSimulator(device) }
         } label: {
-          Label("Shut Down Simulator", systemImage: "stop.fill")
+          Label("Shut Down Simulator", systemImage: "power")
         }
       } else {
         Button {
           Task { await model.bootSimulator(device) }
         } label: {
-          Label("Boot Simulator", systemImage: "play.fill")
+          Label("Boot Simulator", systemImage: "power")
         }
       }
     }

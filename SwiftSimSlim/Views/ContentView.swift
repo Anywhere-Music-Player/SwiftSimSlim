@@ -38,6 +38,28 @@ struct ContentView: View {
     return selected.count == 1 ? selected[0] : nil
   }
 
+  private var powerButton: some View {
+    let device = singleSelectedDevice
+    let isBooted = device?.isBooted == true
+    return Button {
+      guard let device else { return }
+      Task {
+        if isBooted {
+          await model.shutdownSimulator(device)
+        } else {
+          await model.bootSimulator(device)
+        }
+      }
+    } label: {
+      ToolbarActionLabel(isBooted ? "Shut Down" : "Boot", systemImage: "power")
+        .frame(minWidth: 70)
+    }
+    .disabled(device == nil || !model.canOperateOnSelection)
+    .help(
+      device == nil ? "Select one simulator" : (isBooted ? "Shut Down Simulator" : "Boot Simulator")
+    )
+  }
+
   private var selectedCleanableDiskCategories: [DiskCleanupCategory] {
     model.diskCleanupCategories.filter {
       $0.canClean && model.selectedDiskCleanupCategoryIDs.contains($0.id)
@@ -127,7 +149,7 @@ struct ContentView: View {
               SavedStateActions(device: device)
             }
           } label: {
-            ToolbarActionLabel("Service State", systemImage: "arrow.uturn.backward.circle")
+            ToolbarActionLabel("Service State", systemImage: "slider.horizontal.3")
           }
         }
       } else {
@@ -143,7 +165,9 @@ struct ContentView: View {
 
       }
 
-      ToolbarItemGroup(placement: .navigation) {
+      ToolbarItemGroup(placement: .principal) {
+        powerButton
+
         Button {
           guard let device = singleSelectedDevice else { return }
           managementSheet = .clone(device)
@@ -153,48 +177,6 @@ struct ContentView: View {
         .disabled(singleSelectedDevice == nil || !model.canOperateOnSelection)
         .help("Clone for backup or general-purpose use")
 
-        Button(role: .destructive) {
-          managementSheet = .erase(model.selectedDevices)
-        } label: {
-          ToolbarActionLabel("Erase", systemImage: "eraser")
-        }
-        .disabled(!model.canOperateOnSelection)
-        .help("Erase Simulator")
-
-        Button(role: .destructive) {
-          managementSheet = .delete(model.selectedDevices)
-        } label: {
-          ToolbarActionLabel("Delete", systemImage: "trash")
-        }
-        .disabled(!model.canOperateOnSelection)
-        .help("Delete Simulator")
-      }
-
-      ToolbarItemGroup(placement: .principal) {
-        Button {
-          guard let device = singleSelectedDevice else { return }
-          Task { await model.bootSimulator(device) }
-        } label: {
-          ToolbarActionLabel("Boot", systemImage: "play.fill")
-        }
-        .disabled(
-          singleSelectedDevice == nil || singleSelectedDevice?.isBooted == true
-            || !model.canOperateOnSelection
-        )
-        .help("Boot Simulator")
-
-        Button {
-          guard let device = singleSelectedDevice else { return }
-          Task { await model.shutdownSimulator(device) }
-        } label: {
-          ToolbarActionLabel("Kill", systemImage: "stop.fill")
-        }
-        .disabled(
-          singleSelectedDevice == nil || singleSelectedDevice?.isBooted == false
-            || !model.canOperateOnSelection
-        )
-        .help("Shut Down Simulator")
-
         Button {
           guard let device = singleSelectedDevice else { return }
           managementSheet = .rename(device)
@@ -203,6 +185,19 @@ struct ContentView: View {
         }
         .disabled(singleSelectedDevice == nil || !model.canOperateOnSelection)
         .help("Rename Simulator")
+
+        Menu {
+          Button("Erase Simulator…", systemImage: "eraser", role: .destructive) {
+            managementSheet = .erase(model.selectedDevices)
+          }
+          Button("Delete Simulator…", systemImage: "trash", role: .destructive) {
+            managementSheet = .delete(model.selectedDevices)
+          }
+        } label: {
+          ToolbarActionLabel("More", systemImage: "ellipsis.circle")
+        }
+        .disabled(!model.canOperateOnSelection)
+        .help("Erase or delete selected simulators")
       }
 
       ToolbarItemGroup(placement: .primaryAction) {

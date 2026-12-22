@@ -121,10 +121,16 @@ final class DiskLayoutUITests: XCTestCase {
 
   private func assertToolbarGroups(in app: XCUIApplication, window: XCUIElement) {
     let toolbar = app.toolbars.firstMatch
+    let leading =
+      toolbar.buttons["Apps & Data"].exists
+      ? toolbar.buttons["Apps & Data"] : toolbar.buttons["Unslim"]
+    let more = toolbar.descendants(matching: .any).matching(identifier: "More").firstMatch
+    XCTAssertTrue(more.exists)
+    XCTAssertFalse(toolbar.buttons["Delete"].exists)
+    XCTAssertFalse(toolbar.buttons["Erase"].exists)
+    XCTAssertGreaterThan(toolbar.buttons["Boot"].frame.minX, leading.frame.maxX + 30)
     XCTAssertGreaterThan(
-      toolbar.buttons["Boot"].frame.minX, toolbar.buttons["Delete"].frame.maxX + 30)
-    XCTAssertGreaterThan(
-      toolbar.buttons["Refresh"].frame.minX, toolbar.buttons["Rename"].frame.maxX + 30)
+      toolbar.buttons["Refresh"].frame.minX, more.frame.maxX + 30)
     XCTAssertGreaterThan(
       toolbar.buttons["Search"].frame.maxX, window.frame.maxX - 60)
   }
