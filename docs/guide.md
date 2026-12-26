@@ -8,10 +8,10 @@
 
 You need a Mac with Xcode and its simulator tools, plus an installed iOS Simulator runtime. **Persistent slimming requires iOS 18.5 or later.** The release was built with Xcode 27.3 and uses its JSON project format. See the [verification matrix](development.md#safety-and-test-matrix) for the recorded environment and its limits.
 
-Download the [26.3.1 source archive](https://github.com/Anywhere-Music-Player/SwiftSimSlim/archive/refs/tags/26.3.1.zip) or check out the release with Git.
+Download the [26.4 source archive](https://github.com/Anywhere-Music-Player/SwiftSimSlim/archive/refs/tags/26.4.zip) or check out the release with Git.
 
 ```sh
-git clone --branch 26.3.1 https://github.com/Anywhere-Music-Player/SwiftSimSlim.git
+git clone --branch 26.4 https://github.com/Anywhere-Music-Player/SwiftSimSlim.git
 cd SwiftSimSlim
 open SwiftSimSlim.xcodeproj
 ```
@@ -29,11 +29,15 @@ In Xcode, select **SwiftSimSlim → My Mac**, then press **Cmd-R** to build and 
 
 Disabling services can affect features that depend on them. A saved service state is not an app-data backup and cannot undo Erase or disk cleanup. [Read the recovery behavior and limits](#preview-save-export-and-restore) before changing a device you rely on.
 
+<a id="create-a-simulator"></a>
+
 ## 📱 Create a simulator
 
-In the development build, choose **Create** next to **Clone**. Select a device and an installed iOS runtime. **Latest compatible** selects the newest installed version that supports that model. Leave the name blank to use the model name.
+Choose **Create** next to **Clone**. Select a device and an installed iOS runtime. **Latest compatible** selects the newest installed version that supports that model. Leave the name blank to use the model name.
 
 **Apply Maximum Slim** starts checked on iOS 18.5 and later. It disables optional services, including background downloads, while keeping UI testing and accessibility enabled. Uncheck it to create a stock simulator. Both choices leave the new device shut down. If preparation fails after creation, the device stays available for inspection.
+
+<a id="slim-without-booting"></a>
 
 ## 💤 Slim without booting
 

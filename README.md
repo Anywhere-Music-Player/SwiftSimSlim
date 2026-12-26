@@ -52,9 +52,11 @@ All categories start selected. Choose **Routine Only** for caches, logs and temp
 
 ## 🚀 Quick start
 
-1. [Download the 26.3.1 source](https://github.com/Anywhere-Music-Player/SwiftSimSlim/archive/refs/tags/26.3.1.zip), unzip it and open `SwiftSimSlim.xcodeproj` in Xcode 27.3. Install an iOS Simulator runtime (18.5 or later for persistent slimming).
+1. [Download the 26.4 source](https://github.com/Anywhere-Music-Player/SwiftSimSlim/archive/refs/tags/26.4.zip), unzip it and open `SwiftSimSlim.xcodeproj` in Xcode 27.3. Install an iOS Simulator runtime (18.5 or later for persistent slimming).
 2. Select **SwiftSimSlim → My Mac** and press **⌘R**. Choose a test simulator.
 3. In **Settings → Memory** and **Compatibility**, turn on the services you need. Click **Slim**, review the proposed changes and confirm.
+
+You can also [create a simulator](docs/guide.md#create-a-simulator) with Maximum Slim or [apply your profile without booting](docs/guide.md#slim-without-booting) one or more existing simulators.
 
 [Restore Saved State](docs/guide.md#preview-save-export-and-restore) restores services and boot state. It cannot recover deleted files.
 
