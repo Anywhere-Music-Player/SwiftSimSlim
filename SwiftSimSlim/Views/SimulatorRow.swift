@@ -299,6 +299,9 @@ struct SimulatorActions: View {
       } label: {
         Label("Slim Simulator", systemImage: "minus.circle")
       }
+      if device.canPrepareOffline {
+        Button("Slim Without Booting…") { managementSheet = .offlinePreview([device]) }
+      }
 
       Button {
         managementSheet = .servicePreview([device], unslim: true)

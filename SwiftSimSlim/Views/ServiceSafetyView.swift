@@ -43,23 +43,44 @@ struct ServiceSafetyView: View {
   @State private var plans: [ServiceChangePlan] = []
   @State private var loading = true
   @State private var withoutRestart = false
+  @State var withoutBoot = false
   @State private var errorMessage: String?
+
+  private var canPrepare: Bool {
+    !unslim && devices.allSatisfy(\.canPrepareOffline) && plans.count == devices.count
+      && plans.allSatisfy { !$0.isLive }
+  }
+
+  private var explanation: String {
+    if withoutBoot {
+      return
+        "Saves the current offline settings before writing changes. Simulators stay shut down. Verification runs on the next refresh while booted."
+    }
+    if withoutRestart {
+      return
+        "Saves the original state and verifies changes without restarting. Services that cannot load now will be listed separately."
+    }
+    return
+      "Applying saves the original service state first, then verifies the new profile after boot. A stopped simulator is briefly booted to capture its original state."
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       Text(unslim ? "Preview Unslim" : "Preview Service Changes")
         .font(.title2.bold())
-      Text(
-        withoutRestart
-          ? "Saves the original state, applies services to the running simulator, and verifies them without restarting. Services that cannot load now will be listed separately."
-          : "Preview only reads state. Applying saves the original service state first, then verifies the new profile after boot. A stopped simulator is briefly booted to capture its original state."
-      )
-      .font(.subheadline).foregroundStyle(.secondary)
-      .fixedSize(horizontal: false, vertical: true)
-      Toggle("Apply without restarting the simulator", isOn: $withoutRestart)
-        .disabled(loading || plans.count != devices.count || !plans.allSatisfy(\.isLive))
-        .help("Available only for booted simulators. Some services may still require a restart.")
-        .accessibilityIdentifier("apply-without-restart")
+      Text(explanation)
+        .font(.subheadline).foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+      if withoutBoot || (!unslim && devices.allSatisfy(\.canPrepareOffline)) {
+        Toggle("Slim without booting", isOn: $withoutBoot)
+          .disabled(loading || !canPrepare)
+          .accessibilityIdentifier("slim-without-boot")
+      } else {
+        Toggle("Apply without restarting the simulator", isOn: $withoutRestart)
+          .disabled(loading || plans.count != devices.count || !plans.allSatisfy(\.isLive))
+          .help("Available only for booted simulators. Some services may still require a restart.")
+          .accessibilityIdentifier("apply-without-restart")
+      }
       if let profile, !profile.desired.isDisjoint(with: ServiceCatalog.highRisk) {
         HighRiskSummary(disabled: profile.desired).font(.callout)
       }
@@ -89,7 +110,9 @@ struct ServiceSafetyView: View {
               Text(
                 plan.isLive
                   ? "Live state · \(plan.capturedAt.formatted())"
-                  : "Offline estimate — actual changes will be resolved from live state when applied."
+                  : (withoutBoot
+                    ? "Offline settings · Verification pending until boot."
+                    : "Offline estimate · Actual changes will be resolved when applied.")
               )
               .font(.caption).foregroundStyle(plan.isLive ? Color.secondary : .orange)
               Text("\(plan.disable.count) to disable · \(plan.enable.count) to enable")
@@ -120,18 +143,24 @@ struct ServiceSafetyView: View {
         Button("Refresh Preview") { Task { await refresh() } }.disabled(loading)
         Spacer()
         Button(
-          withoutRestart ? "Apply Without Restart" : (unslim ? "Apply Unslim" : "Apply Profile")
+          withoutBoot
+            ? "Slim Without Booting"
+            : (withoutRestart
+              ? "Apply Without Restart" : (unslim ? "Apply Unslim" : "Apply Profile"))
         ) {
           guard var profile else { return }
           profile.withoutRestart = withoutRestart
           let reviewed = plans
           dismiss()
-          Task { await model.applyReviewedProfile(profile, plans: reviewed, to: devices) }
+          Task {
+            await model.applyReviewedProfile(
+              profile, plans: reviewed, to: devices, withoutBoot: withoutBoot)
+          }
         }
         .buttonStyle(.borderedProminent)
         .disabled(
           loading || plans.count != devices.count || !model.operations.canReserve(devices)
-            || (withoutRestart && !plans.allSatisfy(\.isLive)))
+            || (withoutBoot && !canPrepare) || (withoutRestart && !plans.allSatisfy(\.isLive)))
       }
     }
     .padding(24)

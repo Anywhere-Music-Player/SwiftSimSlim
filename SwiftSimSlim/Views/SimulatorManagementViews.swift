@@ -1,6 +1,8 @@
 import SwiftUI
 
 enum SimulatorManagementSheet: Identifiable {
+  case create
+  case offlinePreview([SimulatorDevice])
   case fullSlimAndClean([SimulatorDevice])
   case servicesMonitor(SimulatorDevice)
   case appStorage(SimulatorDevice)
@@ -14,6 +16,9 @@ enum SimulatorManagementSheet: Identifiable {
 
   var id: String {
     switch self {
+    case .create: return "create"
+    case .offlinePreview(let devices):
+      return "offline-" + devices.map(\.udid).joined(separator: ",")
     case .fullSlimAndClean(let devices):
       return "full-slim-clean-" + devices.map(\.udid).joined(separator: ",")
     case .servicesMonitor(let device): return "services-monitor-" + device.udid

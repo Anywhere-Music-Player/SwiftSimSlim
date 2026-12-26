@@ -5,7 +5,7 @@ struct ServiceBackupExport {
   let data: Data
 }
 
-/// A live, effective launchd state, not a copy of the private override plist.
+/// The offline flag distinguishes a provisional override snapshot from live launchd state.
 /// Unmanaged labels are exported for context but are never restored by this app.
 struct ServiceStateBackup: Codable, Sendable, Equatable {
   let version: Int
@@ -16,8 +16,10 @@ struct ServiceStateBackup: Codable, Sendable, Equatable {
   let osVersion: String
   let bootState: String
   let disabled: Set<String>
+  let offline: Bool?
 
-  init(device: RawDevice, disabled: Set<String>) {
+  init(device: RawDevice, disabled: Set<String>, offline: Bool = false) {
+    self.offline = offline ? true : nil
     version = 1
     capturedAt = Date()
     udid = device.udid
@@ -88,7 +90,7 @@ actor ServiceBackupStore {
   }
 }
 
-struct ServiceChangePlan: Sendable, Identifiable {
+struct ServiceChangePlan: Sendable, Identifiable, Equatable {
   let id = UUID()
   let device: RawDevice
   let current: Set<String>

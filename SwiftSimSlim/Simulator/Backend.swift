@@ -1,6 +1,6 @@
 import Foundation
 
-struct RawDevice: Sendable, Decodable {
+struct RawDevice: Sendable, Decodable, Equatable {
   let udid: String
   let name: String
   let state: String
@@ -157,19 +157,21 @@ struct SwiftSimSlimBackend: Sendable {
     let memory = await measurements(raw.filter(\.isBooted))
     var devices: [SimulatorDevice] = []
     for device in raw {
-      var count: Int?
+      var managed: Set<String>?
       var statusError: String?
       if device.isBooted {
-        do { count = try await disabled(device).intersection(ServiceCatalog.slimmable).count } catch
-        { statusError = error.localizedDescription }
+        do { managed = try await disabled(device).intersection(ServiceCatalog.managed) } catch {
+          statusError = error.localizedDescription
+        }
       }
       devices.append(
         .init(
           udid: device.udid, name: device.name, state: device.state, osVersion: device.osVersion,
-          managedDisabled: count, managedTotal: ServiceCatalog.slimmable.count,
+          managedDisabled: managed?.intersection(ServiceCatalog.slimmable).count,
+          managedTotal: ServiceCatalog.slimmable.count,
           statusError: statusError,
           memory: memory.values[device.udid], memoryError: memory.errors[device.udid],
-          deviceSet: device.set))
+          deviceSet: device.set, liveDisabled: managed))
     }
     return devices
   }

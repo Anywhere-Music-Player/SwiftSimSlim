@@ -137,6 +137,7 @@ struct ServiceProfileSnapshot: Sendable, Equatable {
 }
 
 enum SimulatorAction: Sendable, Equatable {
+  case prepare([String: ServiceChangePlan])
   case slim(ServiceProfileSnapshot)
   case preview(ServiceProfileSnapshot)
   case restoreSaved(ServiceStateBackup)
@@ -161,6 +162,7 @@ enum SimulatorAction: Sendable, Equatable {
   var isClone: Bool { if case .clone = self { true } else { false } }
   var title: String {
     switch self {
+    case .prepare: "Slimming without booting…"
     case .slim(let profile):
       profile.withoutRestart ? "Applying profile without restart…" : "Applying service profile…"
     case .preview: "Previewing service changes…"

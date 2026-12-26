@@ -18,9 +18,13 @@ struct SimulatorDevice: Sendable, Decodable, Identifiable, Equatable {
   let memory: SimulatorMeasurement?
   let memoryError: String?
   var deviceSet: String? = nil
+  var liveDisabled: Set<String>? = nil
 
   var id: String { udid }
   var isBooted: Bool { state == "Booted" }
+  var canPrepareOffline: Bool {
+    state == "Shutdown" && ServiceCatalog.supportsPersistence(osVersion)
+  }
 }
 
 struct SlimCategory: Sendable, Decodable, Identifiable, Equatable {
@@ -169,6 +173,8 @@ struct SimulatorMutationResult: Sendable, Decodable, Equatable {
 }
 
 enum ServiceSlimState: Equatable {
+  case pending
+  case mismatch
   case stock
   case partial(disabled: Int, total: Int)
   case full(total: Int)
@@ -176,6 +182,8 @@ enum ServiceSlimState: Equatable {
 
   var title: String {
     switch self {
+    case .pending: return "Pending verification"
+    case .mismatch: return "Profile mismatch"
     case .stock: return "Stock"
     case .partial(let disabled, let total): return "Partial (\(disabled)/\(total))"
     case .full(let total): return "Fully slim (\(total)/\(total))"
@@ -185,6 +193,8 @@ enum ServiceSlimState: Equatable {
 
   var systemImage: String {
     switch self {
+    case .pending: return "clock"
+    case .mismatch: return "exclamationmark.triangle"
     case .stock: return "circle.fill"
     case .partial: return "circle.lefthalf.filled"
     case .full: return "circle"

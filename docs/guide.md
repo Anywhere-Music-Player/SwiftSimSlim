@@ -29,6 +29,20 @@ In Xcode, select **SwiftSimSlim → My Mac**, then press **Cmd-R** to build and 
 
 Disabling services can affect features that depend on them. A saved service state is not an app-data backup and cannot undo Erase or disk cleanup. [Read the recovery behavior and limits](#preview-save-export-and-restore) before changing a device you rely on.
 
+## 📱 Create a simulator
+
+In the development build, choose **Create** next to **Clone**. Select a device and an installed iOS runtime. **Latest compatible** selects the newest installed version that supports that model. Leave the name blank to use the model name.
+
+**Apply Maximum Slim** starts checked on iOS 18.5 and later. It disables optional services, including background downloads, while keeping UI testing and accessibility enabled. Uncheck it to create a stock simulator. Both choices leave the new device shut down. If preparation fails after creation, the device stays available for inspection.
+
+## 💤 Slim without booting
+
+Select one or more shut down simulators running iOS 18.5 or later. In **Memory Use**, open **Service State → Slim Without Booting**, review the changes and confirm. The row menu offers the same action. This uses your selected profile, including any changes you made in Compatibility.
+
+This mode saves the previous offline overrides before changing them. The backup is marked `offline` because the simulator has not confirmed those settings. A device that starts during review needs a new preview. Turn off upstream simslim Auto before using this mode.
+
+**Pending verification** stays visible until SwiftSimSlim reads the running simulator. Boot it in the app, or click **Refresh** after Xcode starts it. **Profile mismatch** means the actual disabled services differ from the requested ones. Preview the changes again to see which services differ.
+
 <a id="simulator-previews"></a>
 
 ## 🖥️ Simulator previews
@@ -66,9 +80,9 @@ Open **SwiftSimSlim → Settings** with **⌘,** or use the shortcuts at the bot
 
 Choose **Service State → Preview Service Changes** (also in each simulator’s row menu). Slim and Unslim also show this preview before applying. It lists the exact labels to disable and enable for each selected UUID, including required-service repairs. Closing or refreshing the preview never boots a simulator or changes its services.
 
-A booted device supplies live launchd state. A stopped device supplies an **offline estimate**, clearly labeled as provisional: the private override plist is not proof of runtime behavior. Applying freezes the reviewed profile settings. If a live preview has become stale, the operation stops and asks for a new preview. For an offline preview, actual changes are calculated from live state at apply time.
+A booted device supplies live launchd state. A stopped device supplies an **offline estimate**. Applying freezes the reviewed profile settings. If a live preview has become stale, the operation stops and asks for a new preview. Standard Slim calculates changes from live state at apply time. Slim Without Booting checks the saved overrides again and defers live verification.
 
-Before a profile change, the app captures launchd state and atomically saves a JSON recovery point under `~/Library/Application Support/SwiftSimSlim/ServiceBackups/<UUID>.json`. A stopped device is temporarily booted for this capture. If saving fails, service changes do not start. A no-op preserves the existing recovery point. Each subsequent profile change replaces that device’s recovery point, so export it first if you need to keep an older one.
+Before a profile change, the app atomically saves a JSON recovery point under `~/Library/Application Support/SwiftSimSlim/ServiceBackups/<UUID>.json`. Standard Slim temporarily boots a stopped device to capture live state. Slim Without Booting captures offline settings instead. If saving fails, service changes do not start. A no-op preserves the existing recovery point. Each subsequent profile change replaces that device’s recovery point, so export it first if you need to keep an older one.
 
 Select one simulator and use **Service State**, or its row menu:
 

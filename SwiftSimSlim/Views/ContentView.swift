@@ -145,6 +145,12 @@ struct ContentView: View {
               managementSheet = .servicePreview(model.selectedDevices, unslim: false)
             }
             .disabled(!model.canOperateOnSelection)
+            Button("Slim Without Booting…") {
+              managementSheet = .offlinePreview(model.selectedDevices)
+            }
+            .disabled(
+              !model.canOperateOnSelection || !model.selectedDevices.allSatisfy(\.canPrepareOffline)
+            )
             if let device = singleSelectedDevice {
               SavedStateActions(device: device)
             }
@@ -167,6 +173,14 @@ struct ContentView: View {
 
       ToolbarItemGroup(placement: .principal) {
         powerButton
+
+        Button {
+          managementSheet = .create
+        } label: {
+          ToolbarActionLabel("Create", systemImage: "plus")
+        }
+        .disabled(model.isBusy)
+        .help("Create a simulator with an optional Maximum Slim profile")
 
         Button {
           guard let device = singleSelectedDevice else { return }
@@ -469,6 +483,10 @@ struct ContentView: View {
   @ViewBuilder
   private func managementSheetContent(for sheet: SimulatorManagementSheet) -> some View {
     switch sheet {
+    case .create:
+      CreateSimulatorSheet { searchText = "" }
+    case .offlinePreview(let devices):
+      ServiceSafetyView(devices: devices, withoutBoot: true)
     case .fullSlimAndClean(let devices):
       FullSlimCleanupSheet(devices: devices)
     case .servicesMonitor(let device):

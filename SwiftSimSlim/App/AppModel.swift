@@ -42,6 +42,13 @@ final class AppModel {
   private(set) var activity: [ActivityEntry] = []
   private(set) var serviceRestartRequired: [String: [String]] = [:]
   private(set) var servicePlans: [String: ServiceChangePlan] = [:]
+  private(set) var isCreating = false
+  private static let pendingKey = "pendingServiceProfiles.v1"
+  private var pendingProfiles: [String: PendingProfile] = [:] {
+    didSet {
+      defaults.set(try? JSONEncoder().encode(pendingProfiles), forKey: Self.pendingKey)
+    }
+  }
   private(set) var serviceBackups: [String: ServiceStateBackup] = [:]
   @ObservationIgnored private let backupStore: ServiceBackupStore
   private(set) var rebuildingCache = false
@@ -178,6 +185,10 @@ final class AppModel {
     }
   ) {
     self.defaults = defaults
+    if let data = defaults.data(forKey: Self.pendingKey) {
+      pendingProfiles =
+        (try? JSONDecoder().decode([String: PendingProfile].self, from: data)) ?? [:]
+    }
     settings = OptimizationSettings.load(from: defaults)
     idleOptOut = defaults.dictionary(forKey: Self.idleOptOutKey) as? [String: String] ?? [:]
     idleDevices = defaults.dictionary(forKey: Self.idleKey) as? [String: String] ?? [:]
@@ -378,7 +389,7 @@ final class AppModel {
     if commandLog.count > 10000 { commandLog.removeFirst(commandLog.count - 10000) }
   }
 
-  var isBusy: Bool { isRefreshing || !operations.entries.isEmpty }
+  var isBusy: Bool { isRefreshing || isCreating || !operations.entries.isEmpty }
   var diskAnalysisRequestID: String {
     let changing = selectedDevices.filter {
       guard let entry = operations.entries[$0.udid] else { return false }
@@ -389,6 +400,7 @@ final class AppModel {
   var canOperateOnSelection: Bool { operations.canReserve(selectedDevices) }
   func isOperating(_ device: SimulatorDevice) -> Bool { operations.entries[device.udid] != nil }
   var operationSummary: String {
+    if isCreating { return "Creating simulator…" }
     let running = operations.runningCount
     let queued = operations.queuedCount
     if queued > 0 { return "\(running) running · \(queued) queued" }
@@ -469,7 +481,7 @@ final class AppModel {
   }
 
   func refresh() async {
-    guard let backend else { return }
+    guard let backend, !isCreating else { return }
     guard !isRefreshing else {
       refreshRequested = true
       return
@@ -542,6 +554,12 @@ final class AppModel {
   }
 
   func slimState(for device: SimulatorDevice) -> ServiceSlimState {
+    if let pending = pendingProfiles[device.udid], pending.deviceSet == device.deviceSet,
+      pending.osVersion == device.osVersion
+    {
+      guard let live = device.liveDisabled else { return .pending }
+      if live != pending.desired { return .mismatch }
+    }
     let cachedOrLiveDisabled = device.managedDisabled ?? lastKnownDisabled[device.udid]
     guard let cachedOrLiveDisabled else { return .unknown }
     // Profile updates can remove a daemon from the slimmable set. Clamp an
@@ -559,7 +577,8 @@ final class AppModel {
   }
 
   func stateIsCached(for device: SimulatorDevice) -> Bool {
-    device.managedDisabled == nil && lastKnownDisabled[device.udid] != nil
+    pendingProfiles[device.udid] == nil && device.managedDisabled == nil
+      && lastKnownDisabled[device.udid] != nil
   }
 
   func diskSizeText(for device: SimulatorDevice, loadingText: String = "…") -> String {
@@ -705,11 +724,19 @@ final class AppModel {
   }
 
   func applyReviewedProfile(
-    _ profile: ServiceProfileSnapshot, plans: [ServiceChangePlan], to devices: [SimulatorDevice]
+    _ profile: ServiceProfileSnapshot, plans: [ServiceChangePlan], to devices: [SimulatorDevice],
+    withoutBoot: Bool = false
   ) async {
-    guard plans.allSatisfy({ $0.desired == profile.desired }),
+    guard plans.count == devices.count, Set(devices.map(\.udid)).count == devices.count,
+      plans.allSatisfy({ $0.desired == profile.desired }),
       Set(plans.map { $0.device.udid }) == Set(devices.map(\.udid))
     else { return }
+    if withoutBoot {
+      guard !profile.withoutRestart, plans.allSatisfy({ !$0.isLive }) else { return }
+      await run(
+        .prepare(Dictionary(uniqueKeysWithValues: plans.map { ($0.device.udid, $0) })), on: devices)
+      return
+    }
     var reviewed = profile
     // Offline estimates must be rechecked live; they are never used as proof.
     reviewed.reviewedStates = Dictionary(
@@ -754,6 +781,45 @@ final class AppModel {
   func restoreOriginalServices(for device: SimulatorDevice) async {
     await run(.restore(preserveBootState: preserveBootState), on: [device])
   }
+  func creationCatalog() async throws -> CreationCatalog {
+    guard let backend else { throw SimulatorError("Backend unavailable.") }
+    return try await backend.creationCatalog()
+  }
+
+  func createSimulator(modelID: String, runtimeID: String?, name: String, maximumSlim: Bool)
+    async throws
+  {
+    guard let backend, !isBusy else {
+      throw SimulatorError("Wait for current operations to finish.")
+    }
+    isCreating = true
+    let store = backupStore
+    record(.info, "Creating \(name)…")
+    do {
+      let device = try await backend.createDevice(
+        modelID: modelID, runtimeID: runtimeID, name: name, maximumSlim: maximumSlim,
+        save: { try await store.save($0) })
+      if maximumSlim { markPending(device, desired: ServiceCatalog.slimmable) }
+      record(.success, "Created \(device.name) (\(device.udid))")
+      isCreating = false
+      await refresh()
+      selectedUDIDs = [device.udid]
+    } catch {
+      isCreating = false
+      recordFailure(error.localizedDescription, present: false)
+      await refresh()
+      throw error
+    }
+  }
+
+  private func markPending(_ device: RawDevice, desired: Set<String>) {
+    pendingProfiles[device.udid] = PendingProfile(
+      deviceSet: device.set, osVersion: device.osVersion, desired: desired)
+    removeCachedDisabled(for: device.udid)
+    serviceRestartRequired.removeValue(forKey: device.udid)
+    record(.info, "\(device.name): pending verification on next boot.")
+  }
+
   func cloneSimulator(_ device: SimulatorDevice, named name: String) async {
     await run(.clone(name), on: [device])
   }
@@ -844,6 +910,17 @@ final class AppModel {
         writeOverrides: base.writeOverrides)
       record(.info, "\(device.name): \(ticket.action.title)")
       switch ticket.action {
+      case .prepare(let plans):
+        guard let plan = plans[device.udid], !plan.isLive, plan.device.set == device.deviceSet,
+          plan.device.osVersion == device.osVersion
+        else {
+          throw SimulatorError("Device selection changed. Refresh the preview.")
+        }
+        let store = backupStore
+        try await backend.prepareWithoutBoot(
+          device: plan.device, desired: plan.desired, expected: plan.current,
+          save: { try await store.save($0) })
+        markPending(plan.device, desired: plan.desired)
       case .inspectApps:
         appStorageSnapshots[device.udid] = try await backend.appStorage(udid: device.udid)
       case .manageApp(let app, let action):
@@ -963,6 +1040,12 @@ final class AppModel {
         diskCleanupPlans[device.udid] = plan
         diskSizes[device.udid] = .init(bytes: plan.totalBytes)
       }
+      switch ticket.action {
+      case .restore, .restoreSaved, .erase, .delete, .slim, .fullSlimAndClean(.some, _, _, _),
+        .blackWallpaper:
+        pendingProfiles.removeValue(forKey: device.udid)
+      default: break
+      }
       if ticket.action != .analyze && ticket.action != .measure && ticket.action != .inspectApps {
         diskCleanupPlans.removeValue(forKey: device.udid)
       }
@@ -979,7 +1062,10 @@ final class AppModel {
       where disabled.isSuperset(of: ServiceCatalog.slimmable):
         setIdleMonitoring(stopIdle, for: device)
       case .slim(let profile) where profile.disabledCount == ServiceCatalog.slimmable.count: break
-      case .restore, .restoreSaved, .erase, .delete, .slim, .fullSlimAndClean(.some, _, _, _):
+      case .prepare(let plans)
+      where plans[device.udid]?.desired.isSuperset(of: ServiceCatalog.slimmable) == true: break
+      case .restore, .restoreSaved, .erase, .delete, .slim, .prepare,
+        .fullSlimAndClean(.some, _, _, _):
         idleDevices.removeValue(forKey: device.udid)
         defaults.set(idleDevices, forKey: Self.idleKey)
         if ticket.action == .erase || ticket.action == .delete {
@@ -1028,6 +1114,19 @@ final class AppModel {
     var changed = false
     for device in devices where !isOperating(device) {
       guard let managedDisabled = device.managedDisabled else { continue }
+      if let pending = pendingProfiles[device.udid], let live = device.liveDisabled,
+        pending.deviceSet == device.deviceSet, pending.osVersion == device.osVersion
+      {
+        if pending.desired == live {
+          pendingProfiles.removeValue(forKey: device.udid)
+          record(.success, "\(device.name): verified offline profile against launchd.")
+        } else {
+          let count = pending.desired.symmetricDifference(live).count
+          let message =
+            "\(device.name): \(count) services differ from the offline profile. Review service changes."
+          if activity.first?.message != message { record(.failure, message) }
+        }
+      }
       if lastKnownDisabled[device.udid] != managedDisabled {
         lastKnownDisabled[device.udid] = managedDisabled
         changed = true
