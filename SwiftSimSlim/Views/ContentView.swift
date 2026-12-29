@@ -161,12 +161,17 @@ struct ContentView: View {
       } else {
         ToolbarItem(placement: .navigation) {
           Button {
-            if let device = singleSelectedDevice { managementSheet = .appStorage(device) }
+            if let device = singleSelectedDevice {
+              managementSheet = .appStorage(device)
+            } else {
+              managementSheet = .largeApps(model.selectedDevices)
+            }
           } label: {
-            ToolbarActionLabel("Apps & Data", systemImage: "app.badge")
+            ToolbarActionLabel(
+              model.selectionCount > 1 ? "Large Apps" : "Apps & Data", systemImage: "app.badge")
           }
-          .disabled(singleSelectedDevice == nil || !model.canOperateOnSelection)
-          .help("Select one simulator to inspect apps and manage their private data")
+          .disabled(!model.canOperateOnSelection)
+          .help("Inspect one simulator or review apps over 100 MB across selected simulators")
         }
 
       }
@@ -491,6 +496,8 @@ struct ContentView: View {
       FullSlimCleanupSheet(devices: devices)
     case .servicesMonitor(let device):
       ServicesMonitorView(device: device)
+    case .largeApps(let devices):
+      LargeAppsView(devices: devices)
     case .appStorage(let device):
       AppStorageView(device: device)
     case .servicePreview(let devices, let unslim):

@@ -16,7 +16,7 @@ private struct AppStorageFixture {
   let shared: URL
   let media: URL
 
-  init() throws {
+  init(udid: String = "00000000-0000-0000-0000-000000000031") throws {
     files = try Fixture()
     let root = try files.directory("data").resolvingSymlinksInPath()
     let bundleContainer = try files.directory(
@@ -41,7 +41,7 @@ private struct AppStorageFixture {
       "data/Containers/Shared/AppGroup/" + UUID().uuidString + "/Documents/shared")
     media = try files.file("data/Media/DCIM/100APPLE/photo.JPG")
     device = RawDevice(
-      udid: "00000000-0000-0000-0000-000000000031", name: "Storage fixture", state: "Shutdown",
+      udid: udid, name: "Storage fixture", state: "Shutdown",
       isAvailable: true, dataPath: root.path, set: storageSet, osVersion: "27.0")
   }
 
@@ -79,6 +79,20 @@ private struct AppStorageFixture {
       + (try DiskStore.allocatedSize(fixture.data.appendingPathComponent("tmp"))))
   #expect(snapshot.sharedBytes > 0 && snapshot.mediaBytes > 0)
   #expect(app.totalBytes == app.bundleBytes + (app.documentsBytes ?? 0) + (app.otherDataBytes ?? 0))
+}
+
+@Test func appStorageCountsHardLinksOnceAcrossPrivateDirectories() throws {
+  let fixture = try AppStorageFixture()
+  defer { fixture.files.remove() }
+  let before = try fixture.app()
+  for path in ["Library/linked", "tmp/linked"] {
+    try FileManager.default.linkItem(
+      at: fixture.documents, to: fixture.data.appendingPathComponent(path))
+  }
+  let after = try fixture.app()
+  #expect(after.totalBytes == before.totalBytes)
+  #expect(after.documentsBytes == before.documentsBytes)
+  #expect(after.otherDataBytes == before.otherDataBytes)
 }
 
 @Test(arguments: [AppStorageAction.documents, .data])
@@ -152,11 +166,21 @@ private actor AppStorageCommands {
   var mismatch = false
   var cancel = false
   var shutdownFails = false
+  var keepPrivateData = false
+  var rejectedBoots = 0
+  var stagedBundle: URL?
+  var deletion: Task<Void, Error>?
   init(_ fixture: AppStorageFixture, booted: Bool) {
     self.fixture = fixture
     self.booted = booted
   }
-  func options(mismatch: Bool = false, cancel: Bool = false, shutdownFails: Bool = false) {
+  func options(
+    mismatch: Bool = false, cancel: Bool = false, shutdownFails: Bool = false,
+    keepPrivateData: Bool = false, rejectedBoots: Int = 0, stagedBundle: URL? = nil
+  ) {
+    self.stagedBundle = stagedBundle
+    self.rejectedBoots = rejectedBoots
+    self.keepPrivateData = keepPrivateData
     self.mismatch = mismatch
     self.cancel = cancel
     self.shutdownFails = shutdownFails
@@ -178,8 +202,13 @@ private actor AppStorageCommands {
       ])
       return .init(data: json, errorData: Data(), status: 0)
     } else if args.contains("boot") {
+      if rejectedBoots > 0 {
+        rejectedBoots -= 1
+        throw SimulatorError("An error occurred (domain=ROCKErrorDomain, code=1):")
+      }
       booted = true
     } else if args.contains("shutdown") {
+      if let stagedBundle { #expect(!DiskStore.exists(stagedBundle)) }
       if shutdownFails { throw CancellationError() }
       booted = false
     } else if args.contains("get_app_container") {
@@ -189,8 +218,17 @@ private actor AppStorageCommands {
     } else if args.contains("uninstall") {
       #expect(booted)
       #expect(args.last == storageAppID)
-      try FileManager.default.removeItem(at: fixture.bundle.deletingLastPathComponent())
-      try FileManager.default.removeItem(at: fixture.data)
+      let container = fixture.bundle.deletingLastPathComponent()
+      if let stagedBundle {
+        try FileManager.default.moveItem(at: container, to: stagedBundle)
+        deletion = Task {
+          try await Task.sleep(for: .milliseconds(150))
+          try FileManager.default.removeItem(at: stagedBundle)
+        }
+      } else {
+        try FileManager.default.removeItem(at: container)
+      }
+      if !keepPrivateData { try FileManager.default.removeItem(at: fixture.data) }
     }
     return .init(data: Data(text.utf8), errorData: Data(), status: 0)
   }
@@ -237,4 +275,164 @@ func appStorageBackendFailureDoesNotDeleteData(_ failure: String) async throws {
   #expect(DiskStore.exists(fixture.database))
   #expect(DiskStore.exists(fixture.documents))
   #expect(await fake.booted)
+}
+
+@Test func largeAppThresholdIsStrictAndCountsOnlyKnownPrivateSizes() {
+  func app(
+    _ bytes: Int64, id: String = storageAppID, documents: Int64? = 20_000_000,
+    issue: String? = nil
+  ) -> InstalledSimulatorApp {
+    .init(
+      udid: "fixture", deviceSet: storageSet, bundleID: id, name: "App",
+      bundlePath: "/app", dataPath: "/data", bundleBytes: bytes, documentsBytes: documents,
+      otherDataBytes: 10_000_000, issue: issue)
+  }
+  #expect(!app(69_999_999).isLargeApp)
+  #expect(!app(70_000_000).isLargeApp)
+  #expect(app(70_000_001).isLargeApp)
+  #expect(!app(200_000_000, documents: nil).isLargeApp)
+  #expect(!app(200_000_000, issue: "Ambiguous").isLargeApp)
+  #expect(!app(200_000_000, id: "com.apple.System").isLargeApp)
+}
+
+@Test @MainActor func largeAppBatchSeparatesCopiesAndRechecksSizesBeforeUninstall() async throws {
+  let fixtures = try (0..<3).map { _ in try AppStorageFixture(udid: UUID().uuidString) }
+  defer { for fixture in fixtures { fixture.files.remove() } }
+  let fakes = fixtures.map { AppStorageCommands($0, booted: false) }
+  let queue = try fixtures[0].files.directory(
+    "data/Library/Caches/com.apple.containermanagerd/System/Dead/deleting.batch")
+  let staged = queue.appendingPathComponent(
+    fixtures[0].bundle.deletingLastPathComponent().lastPathComponent)
+  await fakes[0].options(stagedBundle: staged)
+  try await AppStorageStore.background {
+    // Copy one allocated payload so APFS can share its blocks across the fixtures.
+    let payload = fixtures[0].data.appendingPathComponent("Documents/payload")
+    let chunk = Data(repeating: 42, count: 1_000_000)
+    try chunk.write(to: payload)
+    let file = try FileHandle(forWritingTo: payload)
+    for _ in 0..<100 { try file.write(contentsOf: chunk) }
+    try file.close()
+    for fixture in fixtures.dropFirst() {
+      try FileManager.default.copyItem(
+        at: payload, to: fixture.data.appendingPathComponent("Documents/payload"))
+    }
+  }
+  let devices = fixtures.map { fixture in
+    [
+      "udid": fixture.device.udid, "name": fixture.device.name, "state": "Shutdown",
+      "dataPath": fixture.device.dataPath!,
+    ]
+  }
+  let runner = CommandRunner(executor: { executable, args in
+    if args.contains("devices") {
+      var current = devices
+      for index in current.indices {
+        if await fakes[index].booted { current[index]["state"] = "Booted" }
+      }
+      let list = try JSONSerialization.data(withJSONObject: [
+        "devices": ["com.apple.CoreSimulator.SimRuntime.iOS-27-0": current]
+      ])
+      return .init(data: list, errorData: Data(), status: 0)
+    }
+    // A parallel device may still be booted when the first completion refreshes the list.
+    if executable == "/usr/bin/pgrep" || args.contains("runtimes") {
+      return .init(data: Data(), errorData: Data(), status: 1)
+    }
+    let index = try #require(fixtures.firstIndex { args.contains($0.device.udid) })
+    return try await fakes[index].execute(executable, args)
+  })
+  let suite = "SwiftSimSlim-LargeApps-\(UUID())"
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  defer { defaults.removePersistentDomain(forName: suite) }
+  let model = AppModel(
+    deviceSets: [storageSet], runner: runner, defaults: defaults,
+    automaticallyMeasureDisk: false,
+    backupStore: ServiceBackupStore(directory: fixtures[0].files.root))
+  await model.load()
+  await model.inspectApps(model.devices)
+  let apps = try fixtures.map { fixture in
+    try #require(model.appStorageSnapshots[fixture.device.udid]?.apps.first)
+  }
+  #expect(Set(apps).count == 3 && apps.allSatisfy(\.isLargeApp))
+  for fake in fakes { #expect(await fake.commands.isEmpty) }
+
+  // The second copy shrinks after review. The third was never selected.
+  try FileManager.default.removeItem(at: fixtures[1].documents.deletingLastPathComponent())
+  await model.uninstallLargeApps([apps[0], apps[1]], on: model.devices)
+  let deletion = try #require(await fakes[0].deletion)
+  try await deletion.value
+  #expect(model.uninstalledApps[apps[0].udid] == [apps[0]])
+  #expect(model.appStorageErrors[apps[1].udid]?.contains("100 MB") == true)
+  #expect(model.operations.entries.isEmpty)
+  #expect(!DiskStore.exists(fixtures[0].bundle))
+  #expect(!DiskStore.exists(staged))
+  #expect(!DiskStore.exists(fixtures[0].data))
+  #expect(DiskStore.exists(fixtures[1].bundle))
+  #expect(DiskStore.exists(fixtures[2].bundle))
+  #expect(await fakes[2].commands.isEmpty)
+  for fake in fakes { #expect(await fake.booted == false) }
+  for fixture in fixtures {
+    #expect(DiskStore.exists(fixture.shared) && DiskStore.exists(fixture.media))
+  }
+  #expect(await fakes[1].commands.allSatisfy { !$0.contains("uninstall") })
+  #expect(await fakes[0].commands.filter { $0.contains("uninstall") }.count == 1)
+}
+
+@Test func uninstallReportsRetainedPrivateDataWithoutDeletingItManually() async throws {
+  let fixture = try AppStorageFixture()
+  defer { fixture.files.remove() }
+  let fake = AppStorageCommands(fixture, booted: false)
+  await fake.options(keepPrivateData: true)
+  let backend = SwiftSimSlimBackend(
+    runner: CommandRunner(executor: { try await fake.execute($0, $1) }), deviceSets: [storageSet])
+  await #expect(throws: SimulatorError.self) {
+    try await backend.manageApp(fixture.app(), action: .uninstall)
+  }
+  #expect(!DiskStore.exists(fixture.bundle))
+  #expect(DiskStore.exists(fixture.documents))
+  #expect(await fake.booted == false)
+}
+
+@Test(arguments: [1, 2])
+func appStorageRetriesOnlyRejectedStartupOnce(_ failures: Int) async throws {
+  let fixture = try AppStorageFixture()
+  defer { fixture.files.remove() }
+  let fake = AppStorageCommands(fixture, booted: false)
+  await fake.options(rejectedBoots: failures)
+  let backend = SwiftSimSlimBackend(
+    runner: CommandRunner(executor: { try await fake.execute($0, $1) }), deviceSets: [storageSet])
+  let app = try fixture.app()
+  if failures == 1 {
+    try await backend.manageApp(app, action: .uninstall)
+  } else {
+    await #expect(throws: SimulatorError.self) {
+      try await backend.manageApp(app, action: .uninstall)
+    }
+  }
+  let commands = await fake.commands
+  #expect(commands.filter { $0.contains("boot") }.count == 2)
+  #expect(commands.filter { $0.contains("uninstall") }.count == (failures == 1 ? 1 : 0))
+  #expect(await fake.booted == false)
+}
+
+@Test func appStorageWaitsForOnlyTheReviewedDeletionJobs() async throws {
+  let fixture = try AppStorageFixture()
+  defer { fixture.files.remove() }
+  let app = try fixture.app()
+  let backend = SwiftSimSlimBackend(deviceSets: [])
+  let job = "data/Library/Caches/com.apple.containermanagerd/System/Dead/deleting.fixture/"
+  let unrelated = try fixture.files.file(job + UUID().uuidString + "/unrelated")
+  let ids = app.containerIDs
+  #expect(ids.count == 2)
+  try await backend.waitForAppRemoval(fixture.device, containerIDs: ids, timeout: .zero)
+  for container in [fixture.bundle.deletingLastPathComponent(), fixture.data] {
+    let staged = try fixture.files.directory(job + container.lastPathComponent)
+    await #expect(throws: SimulatorError.self) {
+      try await backend.waitForAppRemoval(fixture.device, containerIDs: ids, timeout: .zero)
+    }
+    #expect(DiskStore.exists(staged))
+    try FileManager.default.removeItem(at: staged)
+  }
+  try await backend.waitForAppRemoval(fixture.device, containerIDs: ids, timeout: .zero)
+  #expect(DiskStore.exists(unrelated))
 }

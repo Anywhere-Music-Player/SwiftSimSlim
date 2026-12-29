@@ -149,6 +149,7 @@ enum SimulatorAction: Sendable, Equatable {
   case clean(categories: Set<String>, preserveBootState: Bool)
   case boot, shutdown, restart, erase, delete, measure, analyze, inspectApps, openPhotos
   case manageApp(InstalledSimulatorApp, AppStorageAction)
+  case uninstallLargeApps([String: [InstalledSimulatorApp]])
   case rename(String)
   case clone(String)
 
@@ -156,6 +157,13 @@ enum SimulatorAction: Sendable, Equatable {
     switch self {
     case .rename, .shutdown: false
     default: true
+    }
+  }
+
+  var changesApps: Bool {
+    switch self {
+    case .manageApp, .uninstallLargeApps: true
+    default: false
     }
   }
 
@@ -181,6 +189,7 @@ enum SimulatorAction: Sendable, Equatable {
     case .inspectApps: "Measuring installed apps…"
     case .openPhotos: "Opening simulator Photos…"
     case .manageApp(_, let action): action.title + "…"
+    case .uninstallLargeApps: "Uninstalling large apps…"
     case .rename: "Renaming simulator…"
     case .clone: "Cloning simulator…"
     }

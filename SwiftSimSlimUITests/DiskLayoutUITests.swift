@@ -63,6 +63,15 @@ final class DiskLayoutUITests: XCTestCase {
       XCTAssertEqual(first.frame.minY, initialRowY, accuracy: 2)
       XCTAssertEqual(header.frame.minY, initialY, accuracy: 2)
       if size.width > 1400 { assertToolbarGroups(in: app, window: window) }
+      if size.width == 1570 {
+        app.toolbars.buttons["Large Apps"].click()
+        let sheet = app.sheets.firstMatch
+        XCTAssertTrue(
+          sheet.staticTexts["No eligible installations found."].waitForExistence(timeout: 10))
+        XCTAssertFalse(sheet.buttons["Uninstall Selected…"].isEnabled)
+        sheet.buttons["Close"].click()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+      }
       XCTAssertGreaterThanOrEqual(header.frame.minY, app.toolbars.firstMatch.frame.maxY)
       let cache = app.descendants(matching: .any).matching(identifier: "Remove System & App Caches")
         .firstMatch
@@ -121,9 +130,10 @@ final class DiskLayoutUITests: XCTestCase {
 
   private func assertToolbarGroups(in app: XCUIApplication, window: XCUIElement) {
     let toolbar = app.toolbars.firstMatch
-    let leading =
-      toolbar.buttons["Apps & Data"].exists
-      ? toolbar.buttons["Apps & Data"] : toolbar.buttons["Unslim"]
+    let leading = toolbar.buttons.matching(
+      NSPredicate(format: "label IN %@", ["Apps & Data", "Large Apps", "Unslim"] as NSArray)
+    ).firstMatch
+    XCTAssertTrue(leading.exists)
     let more = toolbar.descendants(matching: .any).matching(identifier: "More").firstMatch
     XCTAssertTrue(more.exists)
     XCTAssertFalse(toolbar.buttons["Delete"].exists)

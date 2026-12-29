@@ -44,7 +44,9 @@ Keep [UI testing and accessibility services](docs/guide.md#additional-service-co
 
 ### 💾 Disk Cleanup
 
-All categories start selected. Choose **Routine Only** for caches, logs and temporary files. Check the [estimated savings and what will be deleted](docs/storage.md) before confirming.
+All regular cleanup categories start selected. Choose **Routine Only** for caches, logs and temporary files. Check the [estimated savings and what will be deleted](docs/storage.md) before confirming.
+
+Use [Review Large Apps…](docs/storage.md#large-apps) to uninstall apps over 100 MB across selected simulators. This separate action permanently removes their private data after confirmation.
 
 [![Cleanup categories and their effects](docs/images/swiftsimslim-settings-disk.webp)](docs/images/swiftsimslim-settings-disk.webp)
 

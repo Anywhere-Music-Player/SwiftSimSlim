@@ -6,6 +6,7 @@ enum SimulatorManagementSheet: Identifiable {
   case fullSlimAndClean([SimulatorDevice])
   case servicesMonitor(SimulatorDevice)
   case appStorage(SimulatorDevice)
+  case largeApps([SimulatorDevice])
   case clone(SimulatorDevice)
   case slimmingRecommendation([SimulatorDevice])
   case servicePreview([SimulatorDevice], unslim: Bool)
@@ -22,6 +23,7 @@ enum SimulatorManagementSheet: Identifiable {
     case .fullSlimAndClean(let devices):
       return "full-slim-clean-" + devices.map(\.udid).joined(separator: ",")
     case .servicesMonitor(let device): return "services-monitor-" + device.udid
+    case .largeApps(let devices): return "large-apps-" + devices.map(\.udid).joined(separator: ",")
     case .appStorage(let device): return "app-storage-" + device.udid
     case .servicePreview(let devices, let unslim):
       return "service-preview-\(unslim)-" + devices.map(\.udid).joined(separator: ",")

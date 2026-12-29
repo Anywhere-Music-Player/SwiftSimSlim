@@ -2,7 +2,7 @@
 
 [SwiftSimSlim](../README.md) · [Quick start](../README.md#quick-start)
 
-**Review the selection before confirming.** All supported categories start selected. [Restoring a service profile](guide.md#preview-save-export-and-restore) cannot recover deleted files.
+**Review the selection before confirming.** All regular cleanup categories start selected. Large app removal is a separate action and starts with nothing selected. [Restoring a service profile](guide.md#preview-save-export-and-restore) cannot recover deleted files.
 
 [![Disk Cleanup categories](images/swiftsimslim-settings-disk.webp)](images/swiftsimslim-settings-disk.webp)
 
@@ -45,6 +45,18 @@ Click **Full Slim & Clean** in the toolbar to open its confirmation directly, or
 Inspired by [simslim’s idle timeout](https://github.com/MobAI-App/simslim/pull/85), SwiftSimSlim keeps the full disabled profile in place. It samples launchd every 15 seconds and requests a stop only for a disabled, allowlisted service with the same PID and zero active references for the selected idle interval (30 seconds by default). It skips checks while a third-party UIKit app is detected. Sampling can miss activity between checks. No services are re-enabled on demand, and no additional simulator libraries are installed.
 
 Apps, Documents, photos, and app settings are preserved. This is not an Erase, does not promise zero RAM use, and cannot prevent all future downloads. The required compatibility services remain enabled. If you need selective cleanup, use **Clean Disk…** instead.
+
+<a id="large-apps"></a>
+
+## 📦 Uninstall large apps across simulators
+
+In **Disk Size**, select one or more simulators. Use the checkbox above the device list to select all visible simulators. Open **Review Large Apps…** in the sidebar or **Large Apps** in the toolbar when multiple simulators are selected.
+
+The list shows each developer-installed copy over 100 MB (100,000,000 bytes), largest first. The size includes the app bundle, Documents and other private data on that simulator. Hard links within an installation count once. Shared App Groups and separate extension containers are excluded. Apps with incomplete measurements are skipped. The estimate uses allocated blocks, so APFS sharing can reduce the space actually freed.
+
+Choose individual copies or use **Select All**, review the combined size, then choose **Uninstall Selected…** and confirm. **This permanently deletes the selected apps and their private data without a backup.** Neither Clean Disk nor Full Slim & Clean includes this action.
+
+Scanning does not boot simulators. Uninstalling may temporarily boot each affected simulator. SwiftSimSlim rechecks the size and container registration before uninstalling each reviewed copy. If iOS queues the app's files for deletion, SwiftSimSlim waits up to 90 seconds for the matching containers to disappear before restoring the original boot state. If files are still queued, boot the simulator to let iOS finish. **Stop** cancels remaining work. Completed removals cannot be undone. Refresh to check any unconfirmed results.
 
 <a id="inspect-apps-and-selectively-delete-private-data"></a>
 

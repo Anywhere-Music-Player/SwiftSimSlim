@@ -9,6 +9,7 @@ final class AppModel {
   let categories = ServiceCatalog.categories
   let diskCleanupCategories = DiskStore.categories
   private(set) var appStorageSnapshots: [String: SimulatorAppStorage] = [:]
+  private(set) var uninstalledApps: [String: Set<InstalledSimulatorApp>] = [:]
   private(set) var appStorageErrors: [String: String] = [:]
   private(set) var diskCleanupPlans: [String: SimulatorDiskCleanupPlan] = [:]
   private(set) var diskCleanupResults: [String: SimulatorDiskCleanupResult] = [:]
@@ -745,9 +746,41 @@ final class AppModel {
   }
 
   func inspectApps(_ device: SimulatorDevice) async {
-    appStorageSnapshots.removeValue(forKey: device.udid)
-    appStorageErrors.removeValue(forKey: device.udid)
-    await run(.inspectApps, on: [device])
+    await inspectApps([device])
+  }
+
+  func inspectApps(_ devices: [SimulatorDevice]) async {
+    for device in devices {
+      appStorageSnapshots.removeValue(forKey: device.udid)
+      appStorageErrors.removeValue(forKey: device.udid)
+    }
+    await run(.inspectApps, on: devices)
+  }
+
+  func uninstallLargeApps(_ apps: [InstalledSimulatorApp], on devices: [SimulatorDevice]) async {
+    let groups = Dictionary(grouping: apps, by: \.udid)
+    let targets = devices.filter { groups[$0.udid] != nil }
+    guard !targets.isEmpty, targets.count == groups.count,
+      targets.allSatisfy({ device in
+        groups[device.udid]?.allSatisfy {
+          $0.deviceSet == device.deviceSet && $0.isLargeApp
+            && appStorageSnapshots[device.udid]?.apps.contains($0) == true
+        } == true
+      })
+    else {
+      recordFailure("App selection changed. Refresh the list.", present: true)
+      return
+    }
+    for device in targets {
+      appStorageErrors.removeValue(forKey: device.udid)
+      uninstalledApps.removeValue(forKey: device.udid)
+    }
+    await run(.uninstallLargeApps(groups), on: targets)
+  }
+
+  private func recordUninstall(_ app: InstalledSimulatorApp) {
+    uninstalledApps[app.udid, default: []].insert(app)
+    record(.success, "Uninstalled \(app.bundleID) on \(app.udid)")
   }
 
   func manageApp(_ app: InstalledSimulatorApp, action: AppStorageAction, on device: SimulatorDevice)
@@ -927,6 +960,12 @@ final class AppModel {
         appStorageSnapshots.removeValue(forKey: device.udid)
         try await backend.manageApp(app, action: action)
         appStorageSnapshots[device.udid] = try await backend.appStorage(udid: device.udid)
+      case .uninstallLargeApps(let groups):
+        appStorageSnapshots.removeValue(forKey: device.udid)
+        diskCleanupResults.removeValue(forKey: device.udid)
+        try await backend.uninstallLargeApps(groups[device.udid] ?? [], on: device.udid) { app in
+          await self.recordUninstall(app)
+        }
       case .openPhotos:
         try await backend.openPhotos(udid: device.udid)
       case .preview(let profile):
@@ -1077,14 +1116,14 @@ final class AppModel {
       }
       succeeded = true
     } catch is CancellationError {
-      if case .manageApp = ticket.action {
+      if ticket.action.changesApps {
         appStorageErrors[device.udid] =
           "Operation cancelled. Some files may already have been removed; refresh the app list."
       }
       if ticket.action == .inspectApps { appStorageErrors[device.udid] = "App scan cancelled." }
       record(.info, "\(device.name): operation cancelled")
     } catch {
-      if case .manageApp = ticket.action {
+      if ticket.action.changesApps {
         appStorageErrors[device.udid] = error.localizedDescription
       }
       if ticket.action == .inspectApps || ticket.action == .openPhotos {

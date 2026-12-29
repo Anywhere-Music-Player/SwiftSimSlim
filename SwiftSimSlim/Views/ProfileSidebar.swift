@@ -5,10 +5,11 @@ struct ProfileSidebar: View {
   @Environment(AppModel.self) private var model
   @Binding var mode: SlimmingMode
   let showSettings: (SettingsPage) -> Void
+  @State private var largeApps: DiskDeviceSelection?
   @State private var appStorageDevice: SimulatorDevice?
   @State private var eraseDevice: SimulatorDevice?
-  @State private var blackWallpaper: WallpaperCleanupSelection?
-  @State private var wallpaperCleanup: WallpaperCleanupSelection?
+  @State private var blackWallpaper: DiskDeviceSelection?
+  @State private var wallpaperCleanup: DiskDeviceSelection?
   // The system application icon can remain cached after replacing a local build.
   private static let appIcon: NSImage =
     Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
@@ -169,13 +170,28 @@ struct ProfileSidebar: View {
           DiskCleanupCategoryToggle(
             category: category,
             onCleanWallpaper: {
-              wallpaperCleanup = WallpaperCleanupSelection(devices: model.selectedDevices)
+              wallpaperCleanup = DiskDeviceSelection(devices: model.selectedDevices)
             },
             onBlackWallpaper: {
-              blackWallpaper = WallpaperCleanupSelection(devices: model.selectedDevices)
+              blackWallpaper = DiskDeviceSelection(devices: model.selectedDevices)
             })
         }
       }
+
+      VStack(alignment: .leading, spacing: 6) {
+        Label("Large Apps", systemImage: "exclamationmark.triangle.fill")
+          .font(.headline).foregroundStyle(.orange)
+        Text("Uninstall apps over 100 MB and delete their private data. Separate from Clean Disk.")
+          .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Button("Review Large Apps…") {
+          largeApps = DiskDeviceSelection(devices: model.selectedDevices)
+        }
+        .disabled(!model.canOperateOnSelection)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(10)
+      .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+      .sheet(item: $largeApps) { LargeAppsView(devices: $0.devices) }
 
       if model.diskAnalysisCoversSelection {
         VStack(alignment: .leading, spacing: 8) {
@@ -230,7 +246,7 @@ struct ProfileSidebar: View {
   }
 }
 
-private struct WallpaperCleanupSelection: Identifiable {
+private struct DiskDeviceSelection: Identifiable {
   let id = UUID()
   let devices: [SimulatorDevice]
 }

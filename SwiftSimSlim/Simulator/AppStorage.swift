@@ -1,6 +1,6 @@
 import Foundation
 
-struct InstalledSimulatorApp: Identifiable, Sendable, Equatable {
+struct InstalledSimulatorApp: Identifiable, Sendable, Hashable {
   var id: String { bundleID }
   let udid: String
   let deviceSet: String
@@ -14,7 +14,17 @@ struct InstalledSimulatorApp: Identifiable, Sendable, Equatable {
   let issue: String?
   var hasCompleteSize: Bool { issue == nil && documentsBytes != nil && otherDataBytes != nil }
   var totalBytes: Int64 { bundleBytes + (documentsBytes ?? 0) + (otherDataBytes ?? 0) }
-  var canManage: Bool { issue == nil && !bundleID.hasPrefix("com.apple.") }
+  var canManage: Bool { issue == nil && !bundleID.lowercased().hasPrefix("com.apple.") }
+
+  // Match decimal MB in the disk UI. Shared groups and media are never included.
+  var isLargeApp: Bool { canManage && hasCompleteSize && totalBytes > 100_000_000 }
+
+  var containerIDs: Set<UUID> {
+    let bundle = URL(fileURLWithPath: bundlePath).deletingLastPathComponent()
+    var ids = [bundle.lastPathComponent]
+    if let dataPath { ids.append(URL(fileURLWithPath: dataPath).lastPathComponent) }
+    return Set(ids.compactMap(UUID.init(uuidString:)))
+  }
 }
 
 struct SimulatorAppStorage: Sendable {
@@ -110,21 +120,66 @@ enum AppStorageStore {
     }
   }
 
-  static func size(_ root: URL, _ path: URL) throws -> Int64 {
-    do { _ = try DiskStore.info(path) } catch let error as POSIXError where error.code == .ENOENT {
-      return 0
+  // Count a hard-linked file once even when it spans several parts of an installation.
+  private struct SizeCounter {
+    var links: [dev_t: Set<ino_t>] = [:]
+
+    mutating func size(_ root: URL, _ path: URL) throws -> Int64 {
+      do { _ = try DiskStore.info(path) } catch let error as POSIXError where error.code == .ENOENT
+      {
+        return 0
+      }
+      try checkedPath(root, path)
+      var bytes: Int64 = 0
+      try DiskStore.walk(path) { _, info in
+        try Task.checkCancellation()
+        if info.st_nlink > 1, !DiskStore.isDirectory(info),
+          !links[info.st_dev, default: []].insert(info.st_ino).inserted
+        {
+          return true
+        }
+        bytes += Int64(info.st_blocks) * 512
+        return true
+      }
+      return bytes
     }
-    try checkedPath(root, path)
-    var bytes: Int64 = 0
-    try DiskStore.walk(path) { _, info in
-      try Task.checkCancellation()
-      bytes += Int64(info.st_blocks) * 512
-      return true
-    }
-    return bytes
   }
 
   static func scan(_ device: RawDevice) throws -> SimulatorAppStorage {
+    let root = try DiskStore.dataDirectory(device).resolvingSymlinksInPath()
+    var extras = SizeCounter()
+    return .init(
+      apps: try installedApps(device),
+      sharedBytes: try extras.size(root, root.appendingPathComponent("Containers/Shared/AppGroup")),
+      mediaBytes: try extras.size(root, root.appendingPathComponent("Media")))
+  }
+
+  // CoreSimulator may move containers out of the live inventory before finishing
+  // deletion. Only observe the reviewed IDs and let the simulator remove its files.
+  static func removalPending(_ device: RawDevice, containerIDs: Set<UUID>) throws -> Bool {
+    let root = try DiskStore.dataDirectory(device).resolvingSymlinksInPath()
+    let dead = root.appendingPathComponent("Library/Caches/com.apple.containermanagerd/System/Dead")
+    do {
+      try checkedPath(root, dead)
+    } catch POSIXError.ENOENT { return false }
+    for job in try DiskStore.children(dead) where job.lastPathComponent.hasPrefix("deleting.") {
+      do {
+        try checkedPath(root, job)
+        try DiskStore.requireDirectory(job)
+        for id in containerIDs {
+          do {
+            _ = try DiskStore.info(job.appendingPathComponent(id.uuidString))
+            return true
+          } catch POSIXError.ENOENT { continue }
+        }
+      } catch POSIXError.ENOENT { continue }
+    }
+    return false
+  }
+
+  static func installedApps(_ device: RawDevice, matching bundleID: String? = nil) throws
+    -> [InstalledSimulatorApp]
+  {
     let root = try DiskStore.dataDirectory(device).resolvingSymlinksInPath()
     var containers: [String: [URL]] = [:]
     var unreadableContainers = false
@@ -137,6 +192,7 @@ enum AppStorageStore {
     for container in try containerDirectories(root, "Containers/Bundle/Application") {
       try Task.checkCancellation()
       let id = try identifier(root, container)
+      if let bundleID, bundleID != id { continue }
       let bundles = try DiskStore.children(container).filter { $0.pathExtension == "app" }
       guard bundles.count == 1, let bundle = bundles.first else {
         throw SimulatorError(
@@ -148,6 +204,8 @@ enum AppStorageStore {
       }
       let paths = containers[id] ?? []
       let dataPath = paths.count == 1 ? paths[0] : nil
+      var counter = SizeCounter()
+      let bundleBytes = try counter.size(root, container)
       var documents: Int64?
       var other: Int64?
       var issue: String?
@@ -159,11 +217,11 @@ enum AppStorageStore {
       }
       if let dataPath {
         do {
-          documents = try size(root, dataPath.appendingPathComponent("Documents"))
+          documents = try counter.size(root, dataPath.appendingPathComponent("Documents"))
           other = try DiskStore.children(dataPath).filter {
             $0.lastPathComponent != "Documents"
               && !$0.lastPathComponent.hasPrefix(".com.apple.mobile_container_manager")
-          }.reduce(Int64(0)) { try $0 + size(root, $1) }
+          }.reduce(Int64(0)) { try $0 + counter.size(root, $1) }
         } catch { issue = error.localizedDescription }
       }
       apps.append(
@@ -172,17 +230,14 @@ enum AppStorageStore {
           name: info["CFBundleDisplayName"] as? String ?? info["CFBundleName"] as? String ?? id,
           bundlePath: bundle.resolvingSymlinksInPath().path,
           dataPath: dataPath?.resolvingSymlinksInPath().path,
-          bundleBytes: try size(root, container), documentsBytes: documents,
+          bundleBytes: bundleBytes, documentsBytes: documents,
           otherDataBytes: other, issue: issue))
     }
     guard Set(apps.map(\.bundleID)).count == apps.count else {
       throw SimulatorError(
         "Duplicate installed application identifiers. Refresh before managing apps.")
     }
-    return .init(
-      apps: apps.sorted { $0.totalBytes > $1.totalBytes },
-      sharedBytes: try size(root, root.appendingPathComponent("Containers/Shared/AppGroup")),
-      mediaBytes: try size(root, root.appendingPathComponent("Media")))
+    return apps.sorted { $0.totalBytes > $1.totalBytes }
   }
 
   static func validate(_ device: RawDevice, app: InstalledSimulatorApp) throws
@@ -191,8 +246,8 @@ enum AppStorageStore {
     guard app.udid == device.udid, app.deviceSet == device.set, app.canManage else {
       throw SimulatorError("This app cannot be managed on the selected simulator.")
     }
-    let fresh = try scan(device)
-    guard let current = fresh.apps.first(where: { $0.bundleID == app.bundleID }), current.canManage,
+    let fresh = try installedApps(device, matching: app.bundleID)
+    guard let current = fresh.first, current.canManage,
       current.bundlePath == app.bundlePath, current.dataPath == app.dataPath
     else {
       throw SimulatorError(
@@ -279,51 +334,139 @@ extension SwiftSimSlimBackend {
       throw SimulatorError("Wait for the simulator to finish changing state.")
     }
     _ = try await AppStorageStore.background { try AppStorageStore.validate(device, app: app) }
+    try await withBootedAppDevice(device) {
+      try await performAppAction(action, app: app, device: device)
+    }
+  }
+
+  func uninstallLargeApps(
+    _ apps: [InstalledSimulatorApp], on udid: String,
+    didUninstall: @Sendable (InstalledSimulatorApp) async -> Void
+  ) async throws {
+    let device = try await profileDevice(udid)
+    guard ["Booted", "Shutdown"].contains(device.state), !apps.isEmpty,
+      Set(apps.map(\.bundleID)).count == apps.count,
+      apps.allSatisfy({ $0.udid == device.udid && $0.deviceSet == device.set && $0.isLargeApp })
+    else { throw SimulatorError("Invalid app selection. Refresh the list.") }
+
+    // One boot and recovery per simulator. Never add apps found after confirmation.
+    try await withBootedAppDevice(device) {
+      var failures: [String] = []
+      for (index, app) in apps.enumerated() {
+        try Task.checkCancellation()
+        stage("Checking \(index + 1) of \(apps.count) · \(app.name)…", device)
+        do {
+          let current = try await AppStorageStore.background {
+            try AppStorageStore.validate(device, app: app)
+          }
+          guard current.isLargeApp else {
+            throw SimulatorError("No longer over 100 MB or size unknown.")
+          }
+          try await performAppAction(.uninstall, app: current, device: device)
+          await didUninstall(app)
+        } catch is CancellationError {
+          throw CancellationError()
+        } catch {
+          failures.append("\(app.bundleID): \(error.localizedDescription)")
+        }
+      }
+      if !failures.isEmpty { throw SimulatorError(failures.joined(separator: "\n")) }
+    }
+  }
+
+  private func performAppAction(
+    _ action: AppStorageAction, app: InstalledSimulatorApp, device: RawDevice
+  ) async throws {
+    try Task.checkCancellation()
+    let bundle = try await simctl(
+      device, ["get_app_container", device.udid, app.bundleID, "app"])
+    guard URL(fileURLWithPath: bundle.text).resolvingSymlinksInPath().path == app.bundlePath
+    else {
+      throw SimulatorError(
+        "Registered app bundle differs from the reviewed app. Refresh the list.")
+    }
+    if let path = app.dataPath {
+      let data = try await simctl(
+        device, ["get_app_container", device.udid, app.bundleID, "data"])
+      guard URL(fileURLWithPath: data.text).resolvingSymlinksInPath().path == path else {
+        throw SimulatorError(
+          "Registered app data differs from the reviewed container. Refresh the list.")
+      }
+    } else if action != .uninstall {
+      throw SimulatorError("No private app data container was found.")
+    }
+    try Task.checkCancellation()
+    if action == .uninstall {
+      stage("Uninstalling \(app.name)…", device)
+      try await simctl(device, ["uninstall", device.udid, app.bundleID], timeout: 120)
+      try await waitForAppRemoval(device, containerIDs: app.containerIDs)
+      try await AppStorageStore.background {
+        guard try AppStorageStore.installedApps(device, matching: app.bundleID).isEmpty else {
+          throw SimulatorError("The app is still installed after uninstall.")
+        }
+        if let path = app.dataPath {
+          do {
+            _ = try DiskStore.info(URL(fileURLWithPath: path))
+            throw SimulatorError("The app was uninstalled but its private data container remains.")
+          } catch POSIXError.ENOENT {}
+        }
+      }
+    } else {
+      try await stop(device)
+      let stopped = try await profileDevice(device.udid)
+      guard stopped.set == device.set else {
+        throw SimulatorError("Device set changed during cleanup.")
+      }
+      stage("\(action.title): \(app.name)…", device)
+      try Task.checkCancellation()
+      try await AppStorageStore.background {
+        try AppStorageStore.clear(stopped, app: app, action: action)
+      }
+    }
+  }
+
+  func waitForAppRemoval(
+    _ device: RawDevice, containerIDs: Set<UUID>, timeout: Duration = .seconds(90)
+  ) async throws {
+    let deadline = ContinuousClock.now + timeout
+    stage("Waiting for iOS to finish removing app files…", device)
+    while try await AppStorageStore.background({
+      try AppStorageStore.removalPending(device, containerIDs: containerIDs)
+    }) {
+      guard ContinuousClock.now < deadline else {
+        throw SimulatorError(
+          "The app was uninstalled, but iOS still has files queued for deletion. Boot the simulator to let it finish.",
+          isTimeout: true)
+      }
+      try await Task.sleep(for: .milliseconds(500))
+    }
+  }
+
+  private func withBootedAppDevice(
+    _ device: RawDevice, operation: () async throws -> Void
+  ) async throws {
     var failure: Error?
     do {
       if !device.isBooted {
-        try await bootAndWait(device)
+        do {
+          try await bootAndWait(device)
+        } catch let error as SimulatorError where error.message.contains("ROCKErrorDomain, code=1)")
+        {
+          // A stale rendering connection can reject boot during concurrent startups.
+          // Only retry startup, before invoking any app operation.
+          stage("CoreSimulator rejected startup. Retrying once…", device)
+          try await Task.sleep(for: .seconds(1))
+          let current = try await profileDevice(device.udid)
+          guard current.set == device.set, current.dataPath == device.dataPath,
+            current.state == "Shutdown"
+          else { throw error }
+          try await bootAndWait(current)
+        }
       } else {
         try await simctl(device, ["bootstatus", device.udid, "-b"], timeout: 600)
       }
       try Task.checkCancellation()
-      let bundle = try await simctl(
-        device, ["get_app_container", device.udid, app.bundleID, "app"])
-      guard URL(fileURLWithPath: bundle.text).resolvingSymlinksInPath().path == app.bundlePath
-      else {
-        throw SimulatorError(
-          "Registered app bundle differs from the reviewed app. Refresh the list.")
-      }
-      if let path = app.dataPath {
-        let data = try await simctl(
-          device, ["get_app_container", device.udid, app.bundleID, "data"])
-        guard URL(fileURLWithPath: data.text).resolvingSymlinksInPath().path == path else {
-          throw SimulatorError(
-            "Registered app data differs from the reviewed container. Refresh the list.")
-        }
-      } else if action != .uninstall {
-        throw SimulatorError("No private app data container was found.")
-      }
-      try Task.checkCancellation()
-      if action == .uninstall {
-        stage("Uninstalling \(app.name)…", device)
-        try await simctl(device, ["uninstall", device.udid, app.bundleID], timeout: 120)
-        let after = try await appStorage(udid: device.udid)
-        guard !after.apps.contains(where: { $0.bundleID == app.bundleID }) else {
-          throw SimulatorError("CoreSimulator still reports the app after uninstall.")
-        }
-      } else {
-        try await stop(device)
-        let stopped = try await profileDevice(device.udid)
-        guard stopped.set == device.set else {
-          throw SimulatorError("Device set changed during cleanup.")
-        }
-        stage("\(action.title): \(app.name)…", device)
-        try Task.checkCancellation()
-        try await AppStorageStore.background {
-          try AppStorageStore.clear(stopped, app: app, action: action)
-        }
-      }
+      try await operation()
     } catch { failure = error }
     // Return to the original boot state even after a failed or cancelled deletion.
     do {
