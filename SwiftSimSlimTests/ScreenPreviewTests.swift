@@ -32,9 +32,11 @@ private func sampleImage() throws -> CGImage {
   previews.refresh(capture: capture)
   let first = try #require(pending.keys.first)
   pending.removeValue(forKey: first)?.resume()
-  for _ in 0..<200 where previews.images[first] == nil {
+  // The next capture starts in a new task after the first image is published.
+  for _ in 0..<200 where previews.images[first] == nil || total < 5 {
     try await Task.sleep(for: .milliseconds(5))
   }
+  #expect(previews.images[first] != nil)
   #expect(total == 5)
   previews.show([], capture: capture)
   for continuation in pending.values { continuation.resume() }

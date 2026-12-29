@@ -226,8 +226,8 @@ private func model(_ fake: ParallelSimulator) -> AppModel {
   app.select([b.udid])
   #expect(app.canOperateOnSelection)
   let second = Task { await app.renameSimulator(b, to: "Second") }
-  #expect(await eventually { app.batches.count == 2 })
-  #expect(app.operations.runningCount == 2)
+  // A batch is registered before its device acquires a running slot.
+  #expect(await eventually { app.batches.count == 2 && app.operations.runningCount == 2 })
   let batches = Set(app.batches.map(\.id))
   // The same device cannot start a second operation, even through a direct model call.
   await app.renameSimulator(a, to: "Conflict")
