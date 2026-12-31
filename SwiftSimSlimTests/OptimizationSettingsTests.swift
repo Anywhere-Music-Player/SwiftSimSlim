@@ -22,6 +22,9 @@ import Testing
   app.setCategory(widgets, keptEnabled: true)
   app.settings.setLabels(OptimizationSettings.push, keep: true)
   app.settings.setLabels(OptimizationSettings.purchases, keep: true)
+  #expect(app.operations.heavyLimit == 2)
+  app.settings.parallelOperations = 8
+  #expect(app.operations.heavyLimit == 8)
   app.settings.idleSeconds = 60
   app.settings.previewSeconds = 8
   app.settings.stopIdleByDefault = false
@@ -29,6 +32,7 @@ import Testing
   app.selectedDiskCleanupCategoryIDs = []
   let reopened = AppModel(deviceSets: [], defaults: defaults)
   #expect(reopened.settings == app.settings)
+  #expect(reopened.operations.heavyLimit == 8)
   #expect(reopened.selectedDiskCleanupCategoryIDs.isEmpty)
   #expect(
     reopened.settings.kept.isSuperset(
@@ -38,7 +42,25 @@ import Testing
     try ServiceCatalog.desired(except: reopened.keptCategoryIDs, keep: reopened.keptServiceLabels)
       == reopened.settings.disabled)
   reopened.settings = OptimizationSettings()
+  #expect(reopened.operations.heavyLimit == 2)
   #expect(OptimizationSettings.load(from: defaults) == OptimizationSettings())
+}
+
+@Test func olderSettingsPreserveChoicesAndDefaultToTwoParallelOperations() throws {
+  let suite = "SwiftSimSlim-parallel-\(UUID())"
+  let defaults = try #require(UserDefaults(suiteName: suite))
+  defer { defaults.removePersistentDomain(forName: suite) }
+  var settings = OptimizationSettings()
+  settings.preserveBootState = false
+  let data = try JSONEncoder().encode(settings)
+  var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+  for limit: Int? in [nil, 0, 9] {
+    json["parallelLimit"] = limit
+    defaults.set(try JSONSerialization.data(withJSONObject: json), forKey: OptimizationSettings.key)
+    let loaded = OptimizationSettings.load(from: defaults)
+    #expect(!loaded.preserveBootState)
+    #expect(loaded.parallelOperations == 2)
+  }
 }
 
 @Test @MainActor func backgroundTransfersShareOnePreferenceAndPreserveWebExceptions() throws {

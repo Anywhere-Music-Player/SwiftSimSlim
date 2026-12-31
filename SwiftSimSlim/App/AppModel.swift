@@ -16,7 +16,7 @@ final class AppModel {
   private(set) var measurements: [String: SimulatorMeasurement] = [:]
   private(set) var diskSizes: [String: SimulatorDiskMeasurement] = [:]
   private(set) var diskSizeLoadingUDIDs: Set<String> = []
-  let operations = OperationCoordinator()
+  let operations: OperationCoordinator
   var activeOperations: [String: String] { operations.entries.mapValues(\.stage) }
   var operationStarted: [String: Date] { operations.entries.compactMapValues(\.started) }
   private(set) var batches: [BatchProgress] = []
@@ -57,7 +57,10 @@ final class AppModel {
   private(set) var lastUpdated: Date?
   var selectedUDIDs: Set<String> = []
   var settings: OptimizationSettings {
-    didSet { settings.save(to: defaults) }
+    didSet {
+      settings.save(to: defaults)
+      operations.setHeavyLimit(settings.parallelOperations)
+    }
   }
   var keptCategoryIDs: Set<String> {
     get { settings.keptCategories }
@@ -190,7 +193,9 @@ final class AppModel {
       pendingProfiles =
         (try? JSONDecoder().decode([String: PendingProfile].self, from: data)) ?? [:]
     }
-    settings = OptimizationSettings.load(from: defaults)
+    let savedSettings = OptimizationSettings.load(from: defaults)
+    settings = savedSettings
+    operations = OperationCoordinator(heavyLimit: savedSettings.parallelOperations)
     idleOptOut = defaults.dictionary(forKey: Self.idleOptOutKey) as? [String: String] ?? [:]
     idleDevices = defaults.dictionary(forKey: Self.idleKey) as? [String: String] ?? [:]
     self.backupStore = backupStore

@@ -20,16 +20,17 @@ final class OperationCoordinator {
   }
 
   private(set) var entries: [String: Entry] = [:]
-  let heavyLimit: Int
+  private(set) var heavyLimit: Int
   @ObservationIgnored private var waiting: [(Ticket, CheckedContinuation<Void, Error>)] = []
 
-  init(heavyLimit: Int = 2) {
-    precondition(heavyLimit > 0)
+  init(heavyLimit: Int = OptimizationSettings.defaultParallelism) {
+    precondition(OptimizationSettings.parallelRange.contains(heavyLimit))
     self.heavyLimit = heavyLimit
   }
 
   var runningCount: Int { entries.values.filter { $0.started != nil }.count }
   var queuedCount: Int { entries.count - runningCount }
+  var waitingCount: Int { waiting.count }
   private var heavyCount: Int {
     entries.values.filter { $0.started != nil && $0.ticket.action.isHeavy }.count
   }
@@ -95,6 +96,17 @@ final class OperationCoordinator {
     if let index = waiting.firstIndex(where: { $0.0.id == ticket.id }) {
       waiting.remove(at: index).1.resume(throwing: CancellationError())
     }
+    startWaitingTickets()
+  }
+
+  func setHeavyLimit(_ limit: Int) {
+    guard OptimizationSettings.parallelRange.contains(limit), limit != heavyLimit else { return }
+    heavyLimit = limit
+    // Lowering the limit leaves running operations alone.
+    startWaitingTickets()
+  }
+
+  private func startWaitingTickets() {
     while heavyCount < heavyLimit, !waiting.isEmpty {
       let (next, continuation) = waiting.removeFirst()
       guard entries[next.device.udid]?.ticket.id == next.id else {

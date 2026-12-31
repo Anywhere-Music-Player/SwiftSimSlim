@@ -71,7 +71,18 @@ struct SettingsPageView: View {
         }.buttonStyle(.link)
         HighRiskSummary(disabled: model.settings.disabled)
       }
-      Section("Simulator state") {
+      Section("Simulator operations") {
+        Picker(selection: $model.settings.parallelOperations) {
+          ForEach(OptimizationSettings.parallelRange, id: \.self) { count in
+            Text("\(count)").tag(count)
+          }
+        } label: {
+          description(
+            "Parallel Operations",
+            "Limit how many simulators can boot, slim or clean at once. A lower limit lets running tasks finish. Rename and Shut Down are exempt."
+          )
+        }
+        .pickerStyle(.menu)
         Toggle(isOn: $model.settings.preserveBootState) {
           description(
             "Preserve boot state",

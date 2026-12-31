@@ -244,6 +244,30 @@ private func model(_ fake: ParallelSimulator) -> AppModel {
   #expect(app.operations.entries.isEmpty)
 }
 
+@Test @MainActor func changingParallelismResumesWaitersAndLetsRunningOperationsFinish() async throws
+{
+  let app = model(ParallelSimulator([]))
+  app.settings.parallelOperations = 1
+  let queue = app.operations
+  let tickets = try queue.reserve([device(1), device(2), device(3)], action: .boot)
+  defer { for ticket in tickets { queue.finish(ticket) } }
+  try await queue.acquire(tickets[0])
+  let second = Task { try await queue.acquire(tickets[1]) }
+  #expect(await eventually { queue.waitingCount == 1 })
+  app.settings.parallelOperations = 2
+  try #require(await eventually { queue.runningCount == 2 })
+  try await second.value
+  app.settings.parallelOperations = 1
+  let third = Task { try await queue.acquire(tickets[2]) }
+  #expect(await eventually { queue.waitingCount == 1 })
+  #expect(queue.runningCount == 2)
+  queue.finish(tickets[0])
+  #expect(queue.runningCount == 1 && queue.queuedCount == 1)
+  queue.finish(tickets[1])
+  try await third.value
+  #expect(queue.runningCount == 1 && queue.queuedCount == 0)
+}
+
 @Test @MainActor func anotherDeviceRemainsUsableAndBatchesHaveIndependentProgress() async throws {
   let a = device(1)
   let b = device(2)

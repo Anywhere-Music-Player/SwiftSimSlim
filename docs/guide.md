@@ -71,6 +71,7 @@ Open **SwiftSimSlim → Settings** with **⌘,** or use the shortcuts at the bot
 
 **Compatibility** groups services by the risk of disabling them for UI tests. The four high-risk switches start on. Leave them on for XCUITest and VoiceOver. If your app transfers files while suspended, turn on **Background Downloads**.
 
+- **General → Parallel Operations** sets how many heavy operations can run at once (1 to 8, default 2). Raising the limit starts waiting work immediately. Lowering it lets running work finish. **Rename** and **Shut Down** can run outside the limit. Each simulator still handles one operation at a time.
 - **General** controls boot state and restores defaults. Resetting defaults keeps per-device idle preferences and saved recovery points.
 - **Memory** starts at **Maximum Slim**. Turn on categories or individual services to keep them available. Search by label or description. Estimated RAM values can overlap.
 - **Disk Cleanup** starts with every supported category selected. **Routine Only** selects caches, logs and temporary files. Changes also appear in the Disk Size sidebar. Check the consequences of removing downloads and personalization history before confirming.

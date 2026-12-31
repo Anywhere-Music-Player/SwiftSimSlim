@@ -5,6 +5,8 @@ struct OptimizationSettings: Codable, Equatable, Sendable {
   static let key = "optimizationSettings.v1"
   static let cleanable = Set(DiskStore.categories.filter(\.canClean).map(\.id))
   static let idleDelays = [30, 60, 120, 300]
+  static let parallelRange = 1...8
+  static let defaultParallelism = 2
   static let previewIntervals = [2, 4, 8, 15]
 
   var keptCategories: Set<String> = []
@@ -20,6 +22,22 @@ struct OptimizationSettings: Codable, Equatable, Sendable {
   var stopIdleByDefault = true
   var idleSeconds = 30
   var previewSeconds = 4
+
+  // Older profiles have no stored limit. Keep their other preferences intact.
+  private var parallelLimit: Int?
+  var parallelOperations: Int {
+    get {
+      guard let parallelLimit, Self.parallelRange.contains(parallelLimit) else {
+        return Self.defaultParallelism
+      }
+      return parallelLimit
+    }
+    set {
+      parallelLimit =
+        Self.parallelRange.contains(newValue) && newValue != Self.defaultParallelism
+        ? newValue : nil
+    }
+  }
 
   static func load(from defaults: UserDefaults) -> Self {
     guard let data = defaults.data(forKey: key),

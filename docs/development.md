@@ -23,7 +23,7 @@ Swift does not make Apple’s simulator commands intrinsically faster. The speed
 | Slim a stopped simulator | Offline override merge, boot and verify | Capture and save live original state, then stop, merge, boot and verify |
 | Fallback service updates | Shell batches; unconfirmed changes retried serially | Up to eight concurrent direct `launchctl` commands |
 | Apply an unchanged profile | Boot/readiness handling before checking the profile | Check a booted device first; skip boot and restart |
-| Other devices during an operation | Mutation controls share a global busy state | Separate device reservations and progress; two heavy operations at a time |
+| Other devices during an operation | Mutation controls share a global busy state | Independent device reservations and progress. Up to 8 heavy operations at a time, with 2 by default |
 
 The comparison refers to [simslim at `4ae1659`](https://github.com/MobAI-App/simslim/tree/4ae1659a0c0265787c2a7047fab466b326ba6d7e). Upstream subsequently merged the booted-device offline optimization and parallel service transitions in [PR #51](https://github.com/MobAI-App/simslim/pull/51). The table and timings below describe the historical snapshot, not current upstream performance.
 
