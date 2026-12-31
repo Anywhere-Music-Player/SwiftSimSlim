@@ -54,7 +54,7 @@ This mode saves the previous offline overrides before changing them. The backup 
 - **Grid** shows the screens of several running simulators side by side. Visible screens refresh every four seconds by default, with up to four captures at once. Shutdown devices have a placeholder.
 - **Table** keeps the service state, disk size, and RAM columns in view. Use the small and large screen icons to resize previews. **Show Previews** controls capture in both layouts. Turn it off to stop capturing screens.
 
-The five devices, weather screens and readings shown here are illustrative. Select a simulator to boot, shut down, rename, clone, erase or delete it. Up to two heavy operations run at once. **Stop** cancels pending work and leaves completed changes in place.
+The five devices, weather screens and readings shown here are illustrative. Select one or more simulators to **Boot** or **Shut Down** together. For a mix of running and stopped devices, **Power** lists both actions with the number of devices each affects. **Stop** cancels pending work and leaves completed changes in place.
 
 [![Grid with five demo devices](images/swiftsimslim-screen-grid.webp)](images/swiftsimslim-screen-grid.webp)
 

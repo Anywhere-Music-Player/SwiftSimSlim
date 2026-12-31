@@ -204,6 +204,46 @@ private func model(_ fake: ParallelSimulator) -> AppModel {
     writeOverrides: { await fake.writeOverrides($0, $1) })
 }
 
+@Test @MainActor func powerSelectionTargetsOnlySelectedDevicesInTheRequestedState() async throws {
+  let a = device(1, booted: true)
+  let b = device(2, booted: true)
+  let c = device(3)
+  let other = device(4, booted: true)
+  let fake = ParallelSimulator([a, b, c, other])
+  let app = model(fake)
+  await app.load()
+  app.clearSelection()
+  let empty = AppModel.PowerSelection(app.selectedDevices)
+  #expect(empty.toBoot.isEmpty && empty.toShutDown.isEmpty)
+
+  app.select([a.udid, b.udid])
+  let running = AppModel.PowerSelection(app.selectedDevices)
+  #expect(!running.isMixed && running.toBoot.isEmpty)
+  #expect(app.operations.canReserve(running.toShutDown))
+  #expect(Set(running.toShutDown.map(\.udid)) == [a.udid, b.udid])
+
+  app.select([a.udid, b.udid, c.udid])
+  let mixed = AppModel.PowerSelection(app.selectedDevices)
+  #expect(mixed.isMixed)
+  #expect(mixed.toBoot.map(\.udid) == [c.udid])
+  #expect(mixed.toShutDown == running.toShutDown)
+  let ticket = try #require(app.operations.reserve([a], action: .analyze).first)
+  #expect(!app.operations.canReserve(mixed.toShutDown))
+  #expect(app.operations.canReserve(mixed.toBoot))
+  app.operations.finish(ticket)
+
+  await app.shutdownSimulators(mixed.toShutDown)
+  let stopped = AppModel.PowerSelection(app.selectedDevices)
+  #expect(stopped.toShutDown.isEmpty && stopped.toBoot.count == 3)
+  #expect(await fake.states[other.udid] == "Booted")
+  await app.bootSimulators(stopped.toBoot)
+  #expect(app.selectedDevices.filter(\.isBooted).count == 3)
+  let commands = await fake.commands
+  #expect(commands.filter { $0.contains("shutdown") }.count == 2)
+  #expect(commands.filter { $0.contains("boot") }.count == 3)
+  #expect(app.operations.entries.isEmpty)
+}
+
 @Test @MainActor func anotherDeviceRemainsUsableAndBatchesHaveIndependentProgress() async throws {
   let a = device(1)
   let b = device(2)
@@ -337,10 +377,10 @@ private func model(_ fake: ParallelSimulator) -> AppModel {
   }
   let app = model(fake)
   await app.load()
-  let failed = Task { await app.bootSimulator(a) }
-  let held = Task { await app.bootSimulator(b) }
+  let failed = Task { await app.bootSimulators([a]) }
+  let held = Task { await app.bootSimulators([b]) }
   #expect(await eventually { app.operations.runningCount == 2 })
-  let queued = Task { await app.bootSimulator(c) }
+  let queued = Task { await app.bootSimulators([c]) }
   #expect(await eventually { app.operations.queuedCount == 1 })
   await first.release()
   await failed.value

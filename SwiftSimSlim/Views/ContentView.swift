@@ -38,26 +38,40 @@ struct ContentView: View {
     return selected.count == 1 ? selected[0] : nil
   }
 
+  @ViewBuilder
   private var powerButton: some View {
-    let device = singleSelectedDevice
-    let isBooted = device?.isBooted == true
-    return Button {
-      guard let device else { return }
-      Task {
-        if isBooted {
-          await model.shutdownSimulator(device)
-        } else {
-          await model.bootSimulator(device)
-        }
+    let power = AppModel.PowerSelection(model.selectedDevices)
+    if power.isMixed {
+      Menu {
+        Button("Boot (\(power.toBoot.count))") {
+          Task { await model.bootSimulators(power.toBoot) }
+        }.disabled(!model.operations.canReserve(power.toBoot))
+        Button("Shut Down (\(power.toShutDown.count))") {
+          Task { await model.shutdownSimulators(power.toShutDown) }
+        }.disabled(!model.operations.canReserve(power.toShutDown))
+      } label: {
+        ToolbarActionLabel("Power", systemImage: "power").frame(minWidth: 70)
       }
-    } label: {
-      ToolbarActionLabel(isBooted ? "Shut Down" : "Boot", systemImage: "power")
-        .frame(minWidth: 70)
+      .help("Boot selected stopped simulators or shut down selected running simulators")
+    } else {
+      let shutdown = !power.toShutDown.isEmpty
+      let targets = shutdown ? power.toShutDown : power.toBoot
+      let title = shutdown ? "Shut Down" : "Boot"
+      Button {
+        Task {
+          if shutdown {
+            await model.shutdownSimulators(targets)
+          } else {
+            await model.bootSimulators(targets)
+          }
+        }
+      } label: {
+        ToolbarActionLabel(title, systemImage: "power").frame(minWidth: 70)
+      }
+      .disabled(!model.operations.canReserve(targets))
+      .help(
+        targets.isEmpty ? "Select a running or stopped simulator" : "\(title) (\(targets.count))")
     }
-    .disabled(device == nil || !model.canOperateOnSelection)
-    .help(
-      device == nil ? "Select one simulator" : (isBooted ? "Shut Down Simulator" : "Boot Simulator")
-    )
   }
 
   private var selectedCleanableDiskCategories: [DiskCleanupCategory] {

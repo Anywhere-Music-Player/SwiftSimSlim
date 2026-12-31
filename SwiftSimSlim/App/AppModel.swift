@@ -861,8 +861,21 @@ final class AppModel {
   }
   func eraseSimulators(_ devices: [SimulatorDevice]) async { await run(.erase, on: devices) }
   func deleteSimulators(_ devices: [SimulatorDevice]) async { await run(.delete, on: devices) }
-  func bootSimulator(_ device: SimulatorDevice) async { await run(.boot, on: [device]) }
-  func shutdownSimulator(_ device: SimulatorDevice) async { await run(.shutdown, on: [device]) }
+  struct PowerSelection {
+    let toBoot: [SimulatorDevice]
+    let toShutDown: [SimulatorDevice]
+
+    init(_ devices: [SimulatorDevice]) {
+      toBoot = devices.filter { $0.state == "Shutdown" }
+      toShutDown = devices.filter(\.isBooted)
+    }
+
+    var isMixed: Bool { !toBoot.isEmpty && !toShutDown.isEmpty }
+  }
+
+  func bootSimulators(_ devices: [SimulatorDevice]) async { await run(.boot, on: devices) }
+  func shutdownSimulators(_ devices: [SimulatorDevice]) async { await run(.shutdown, on: devices) }
+
   func clearActivity() {
     activity.removeAll()
     commandLog.removeAll()

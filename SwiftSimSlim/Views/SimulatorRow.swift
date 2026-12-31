@@ -274,13 +274,13 @@ struct SimulatorActions: View {
     Section("Power") {
       if device.isBooted {
         Button {
-          Task { await model.shutdownSimulator(device) }
+          Task { await model.shutdownSimulators([device]) }
         } label: {
           Label("Shut Down Simulator", systemImage: "power")
         }
       } else {
         Button {
-          Task { await model.bootSimulator(device) }
+          Task { await model.bootSimulators([device]) }
         } label: {
           Label("Boot Simulator", systemImage: "power")
         }
